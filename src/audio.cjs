@@ -5,9 +5,53 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 
 class AudioPipeline extends EventEmitter {
-  constructor({ helper, python, worker, directory, dictation = null, engine = 'parakeet', startupTimeout = 15000, idleTimeoutMs = 45 * 60 * 1000 }) {
-    super(); Object.assign(this, { helper, python, worker, directory, dictation, engine, startupTimeout, idleTimeoutMs });
+  constructor({ helper, python, worker, directory, dictation = null, engine = 'parakeet', startupTimeout = 15000, idleTimeoutMs = 45 * 60 * 1000, preview = () => false }) {
+    super(); Object.assign(this, { helper, python, worker, directory, dictation, engine, startupTimeout, idleTimeoutMs, preview });
     this.inFlight = new Set(); this.jobs = new Set(); this.flushWaiters = new Map(); this.pending = new Map(); this.sequence = 0; this.listening = false;
+    // Live preview state: the newest unfinished utterance per source, the one being transcribed, and utterance generations.
+    this.partialQueue = new Map(); this.partialInFlight = null; this.generations = new Map(); this.shownPartial = new Map();
+  }
+  // Previews are display-only. Only the newest one per source is kept, and it is sent only while no finished segment waits.
+  queuePartial(m, sessionId) {
+    if (this.usesCodex() || !this.listening) { void fs.rm(m.path, { force: true }).catch(() => {}); return; }
+    const stale = this.partialQueue.get(m.source);
+    if (stale) void fs.rm(stale.path, { force: true }).catch(() => {});
+    this.partialQueue.set(m.source, { path: m.path, source: m.source, at: m.at, tail: !!m.tail, sessionId, generation: this.generations.get(m.source) || 0 });
+    this.pumpPartials();
+  }
+  pumpPartials() {
+    if (this.partialInFlight || !this.workerReady || !this.asr || this.pending.size || !this.partialQueue.size) return;
+    const [source, next] = this.partialQueue.entries().next().value;
+    this.partialQueue.delete(source);
+    const id = ++this.sequence;
+    this.partialInFlight = { ...next, id }; this.inFlight.add(id);
+    this.asr.stdin.write(JSON.stringify({ id, path: next.path, source }) + '\n');
+  }
+  finishPartial(m) {
+    const partial = this.partialInFlight; this.partialInFlight = null; this.inFlight.delete(m.id);
+    void fs.rm(partial.path, { force: true }).catch(() => {});
+    if (m.type === 'transcript' && this.listening && partial.generation === (this.generations.get(partial.source) || 0)) {
+      this.shownPartial.set(partial.source, partial.generation);
+      this.emit('partial', { source: partial.source, text: m.text || '', at: partial.at, tail: partial.tail, sessionId: partial.sessionId });
+    }
+    this.pumpPartials();
+  }
+  // A finished segment supersedes the preview of its utterance; previews still in flight for it are dropped.
+  startSegment(source) {
+    const generation = this.generations.get(source) || 0;
+    this.generations.set(source, generation + 1);
+    const stale = this.partialQueue.get(source);
+    if (stale) { this.partialQueue.delete(source); void fs.rm(stale.path, { force: true }).catch(() => {}); }
+    return generation;
+  }
+  clearPartial(source, generation, sessionId) {
+    if (!this.shownPartial.has(source) || this.shownPartial.get(source) > generation) return;
+    this.shownPartial.delete(source);
+    this.emit('partial', { source, text: '', at: 0, sessionId });
+  }
+  dropPartials() {
+    for (const partial of this.partialQueue.values()) void fs.rm(partial.path, { force: true }).catch(() => {});
+    this.partialQueue.clear(); this.shownPartial.clear();
   }
   // Codex dictation is used until a request fails; the rest of that Listen session then uses local Parakeet.
   usesCodex() { return this.engine === 'codex' && !!this.dictation && !this.fallback; }
@@ -45,6 +89,7 @@ class AudioPipeline extends EventEmitter {
       child.on('error', e => { clearTimeout(timer); reject(e); });
       child.on('close', () => {
         clearTimeout(timer); this.cancelIdleUnload(); this.loading = null; this.asr = null; this.workerReady = false; this.inFlight.clear();
+        if (this.partialInFlight) { void fs.rm(this.partialInFlight.path, { force: true }).catch(() => {}); this.partialInFlight = null; }
         if (!ready) reject(new Error(errorTail || 'Parakeet could not start. Run the audio setup script.'));
         for (const p of this.pending.values()) { clearTimeout(p.timer); p.reject(new Error('Parakeet stopped.')); }
         this.pending.clear();
@@ -56,10 +101,12 @@ class AudioPipeline extends EventEmitter {
         if (m.type === 'ready') { ready = true; this.workerReady = true; clearTimeout(timer); resolve(m); this.scheduleIdleUnload(); }
         if (m.type === 'status') this.emit('status', m.message);
         if (m.type === 'fatal') { clearTimeout(timer); reject(new Error(m.message)); }
+        if (m.id !== undefined && this.partialInFlight?.id === m.id) { this.finishPartial(m); this.scheduleIdleUnload(); return; }
         const finished = this.inFlight.delete(m.id);
         const p = this.pending.get(m.id);
         if (p) { this.pending.delete(m.id); this.emit('pending'); clearTimeout(p.timer); m.type === 'error' ? p.reject(new Error(m.message)) : p.resolve(m); }
         if(finished && !p) this.emit('pending');
+        this.pumpPartials();
         this.scheduleIdleUnload();
       });
     });
@@ -96,6 +143,7 @@ class AudioPipeline extends EventEmitter {
       this.emit('status', 'Starting microphone and computer audio…');
       await fs.mkdir(this.directory, { recursive: true });
       const args = ['--listen', this.directory, '--microphone', microphone, '--pid', String(pid)];
+      if (this.preview() && !this.usesCodex()) args.push('--partials');
       const child = this.capture = spawn(this.helper, args, { stdio: ['pipe', 'pipe', 'pipe'] });
       child.stdin.on('error', () => {});
       let ready = false, failStart, completeStart;
@@ -107,7 +155,7 @@ class AudioPipeline extends EventEmitter {
         clearTimeout(timer);
         const expected = this.closed || this.stoppingCapture === child;
         if(this.stoppingCapture === child) this.stoppingCapture = null;
-        this.capture = null; this.listening = false; this.emit('listening', false); this.scheduleIdleUnload();
+        this.capture = null; this.listening = false; this.dropPartials(); this.emit('listening', false); this.scheduleIdleUnload();
         if (!ready) failStart(new Error('Audio capture stopped before it was ready. Check microphone and system audio permissions.'));
         else if (!expected && !this.lastError) {
           this.lastError = `Audio capture stopped unexpectedly (${signal || `exit ${code}`}). Check the microphone connection and retry Listen.`;
@@ -121,11 +169,13 @@ class AudioPipeline extends EventEmitter {
         if (m.type === 'level') this.emit('level', m);
         if (m.type === 'error') { this.lastError=m.message; clearTimeout(timer); if (!ready) failStart(new Error(m.message)); else this.emit('problem', m.message); void this.stop(); }
         if (m.type === 'flushed') { this.flushWaiters.get(m.id)?.(); this.flushWaiters.delete(m.id); }
+        if (m.type === 'partial') this.queuePartial(m, sessionId);
         if (m.type === 'segment') {
+          const generation = this.startSegment(m.source);
           const job = (async () => {
           try { const result = await this.transcribe(m.path, m.source); if (result.text) this.emit('transcript', { ...result, at: m.at, sessionId }); }
           catch (e) { this.lastError=e.message; this.emit('problem', e.message); void this.stop(); }
-          finally { await fs.rm(m.path, { force: true }).catch(() => {}); }
+          finally { this.clearPartial(m.source, generation, sessionId); await fs.rm(m.path, { force: true }).catch(() => {}); }
           })();
           this.jobs.add(job); job.finally(() => { this.jobs.delete(job); this.emit('pending'); this.scheduleIdleUnload(); });
         }

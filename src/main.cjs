@@ -40,7 +40,9 @@ const idleAudioStatus = (p = preferences) => p.speechToText==='codex' ? 'Codex d
 let saveTimer, renderTimer, transcription = null;
 let compact = true, quitting = false, requesting = false, captureStartedAt = null;
 const DEFAULT_SHORTCUTS = {focus:'Control+Alt+P',assist:'Control+Alt+Return', visibility:'Control+Alt+Space', listen:'Control+Alt+L', screenshot:"Control+Alt+'",screenTranscript:'Control+Alt+\\', transcribeMode:'Control+Alt+T', new:'Control+Alt+N', moveUp:'Command+Up',moveDown:'Command+Down',moveLeft:'Command+Left',moveRight:'Command+Right',scrollUp:'Control+Alt+Shift+Up',scrollDown:'Control+Alt+Shift+Down'};
-let preferences = {conversationVersion:2,speechToText:'parakeet',screenUse:false,transcribeMode:false,smart:false,language:'Auto',autoNotes:true,contentProtection:false,noFocusWhenPrivate:false,baseInstructions:BASE_INSTRUCTIONS,shortcuts:{...DEFAULT_SHORTCUTS}};
+let preferences = {conversationVersion:2,speechToText:'parakeet',screenUse:false,transcribeMode:false,smart:false,language:'Auto',autoNotes:true,contentProtection:false,noFocusWhenPrivate:false,textSize:'medium',panelOpacity:.68,focusView:true,livePreview:true,panelSize:{width:690,height:500},baseInstructions:BASE_INSTRUCTIONS,shortcuts:{...DEFAULT_SHORTCUTS}};
+// Reading preferences can change while an answer is streaming.
+const DISPLAY_PREFERENCES = ['textSize','panelOpacity','focusView'];
 let modes = defaultModes(), modeId = 'general';
 // The user's context library: files and pasted text, sent with each chat only when ticked.
 let contextItems = [];
@@ -130,7 +132,28 @@ function updateTray() {
     {type:'separator'},{role:'quit'},
   ]));
 }
-function setCompact(value) { compact = value; win.setSize(690, value ? 104 + (active()?.attachments?.length ? 66 : 0) + (problem ? 72 : 0) : 500, true); update(); }
+const PANEL_MIN = { width: 600, height: 260 }, PANEL_MAX_WIDTH = 1400;
+function panelSize() {
+  const saved = preferences.panelSize || {};
+  return { width: Math.max(PANEL_MIN.width, Math.min(PANEL_MAX_WIDTH, Math.round(saved.width) || 690)), height: Math.max(PANEL_MIN.height, Math.round(saved.height) || 500) };
+}
+// The live words strip shows while listening, starting or finishing transcription.
+const liveVisible = () => !!(listening || audioBusy || audio?.pending?.size);
+const compactHeight = () => 104 + (active()?.attachments?.length ? 66 : 0) + (problem ? 72 : 0) + (liveVisible() ? 34 : 0);
+function setCompact(value) {
+  compact = value;
+  const { width, height } = panelSize(), target = [width, value ? compactHeight() : height], current = win.getSize?.();
+  if (!current || current[0] !== target[0] || current[1] !== target[1]) win.setSize(target[0], target[1], true);
+  update();
+}
+function rememberPanelSize() {
+  if (compact || !win.getSize) return;
+  const [width, height] = win.getSize();
+  if (width < PANEL_MIN.width || height < PANEL_MIN.height) return;
+  const saved = preferences.panelSize || {};
+  if (saved.width !== width || saved.height !== height) { preferences.panelSize = { width, height }; save(); }
+}
+function refreshCompact() { if (win && compact) setCompact(true); else update(); }
 async function connect() {
   if (connecting) return connecting;
   if (busy) throw new Error('Stop the current answer before reconnecting.');
@@ -245,7 +268,7 @@ async function registerShortcuts(next) {
     focus:()=>action('type-question'),assist:()=>win.webContents.send('command','assist'),visibility:toggleWindow,
     listen:()=>action('listen'),screenshot:()=>win.webContents.send('command','screen'),screenTranscript:()=>win.webContents.send('command','screen-transcript'),transcribeMode:()=>action('preferences',{transcribeMode:!preferences.transcribeMode}),new:()=>action('new'),
     ...Object.fromEntries(['Up','Down','Left','Right'].map(direction=>['move'+direction,()=>move(...({Up:[0,-80],Down:[0,80],Left:[-80,0],Right:[80,0]}[direction]))])),
-    scrollUp:()=>win.webContents.send('scroll',-240),scrollDown:()=>win.webContents.send('scroll',240),
+    scrollUp:()=>win.webContents.send('scroll',-1),scrollDown:()=>win.webContents.send('scroll',1),
   };
   const values=Object.values(next).filter(Boolean);
   if (new Set(values.map(v=>v.toLowerCase())).size!==values.length) throw new Error('Each shortcut must be unique.');
@@ -283,29 +306,65 @@ function bindEvents() {
     update();
   });
   audio.on('status', value => { audioStatus = value; update(); });
-  audio.on('pending', update);
-  audio.on('listening', value => { if(value && !captureStartedAt) captureStartedAt=Date.now(); if(!value && captureStartedAt) {const s=active();s.listenedMs=(s.listenedMs||0)+Date.now()-captureStartedAt;captureStartedAt=null;save();} listening = value; audioBusy = false; audioStatus = value ? `Listening · ${audio.engineLabel()}` : idleAudioStatus(); update(); });
+  audio.on('pending', refreshCompact);
+  audio.on('listening', value => { if(value && !captureStartedAt) captureStartedAt=Date.now(); if(!value && captureStartedAt) {const s=active();s.listenedMs=(s.listenedMs||0)+Date.now()-captureStartedAt;captureStartedAt=null;save();} listening = value; audioBusy = false; audioStatus = value ? `Listening · ${audio.engineLabel()}` : idleAudioStatus(); refreshCompact(); });
   audio.on('level', value => win?.webContents.send('level', value));
+  audio.on('partial', value => { if (value.sessionId === activeId) win?.webContents.send('partial', value); });
   audio.on('problem', value => { audioBusy = false; report(value); });
   audio.on('transcript', item => {
     const s = sessions.find(s => s.id === item.sessionId);
     if (s) { s.transcript.push({ id:randomUUID(), source: item.source, text: item.text, at: item.at, seconds: item.seconds, engine: item.engine || 'parakeet' }); s.transcript.sort((a, b) => a.at - b.at); save(); update(); }
   });
 }
+function readingMenu() {
+  const set=patch=>void action('preferences',patch).catch(e=>report(e.message));
+  const opacity=preferences.panelOpacity ?? .68;
+  return [
+    {label:'Text size',enabled:false},
+    ...[['small','Small'],['medium','Medium'],['large','Large']].map(([id,label])=>({label,type:'radio',checked:(preferences.textSize||'medium')===id,click:()=>set({textSize:id})})),
+    {type:'separator'},
+    {label:'Background',enabled:false},
+    ...[[.55,'See-through'],[.68,'Balanced'],[.85,'Solid'],[1,'Opaque']].map(([value,label])=>({label,type:'radio',checked:Math.abs(opacity-value)<.02,click:()=>set({panelOpacity:value})})),
+    {type:'separator'},
+    {label:'Focus on latest answer',type:'checkbox',checked:!!preferences.focusView,click:item=>set({focusView:item.checked})},
+  ];
+}
 async function action(name, payload) {
-  if(['toggle-privacy','type-question','open-settings','more','choose-model','choose-mode','compact','screen','new','listen','preferences'].includes(name))
+  if(['toggle-privacy','type-question','open-settings','more','choose-answer','choose-mode','compact','screen','new','listen','preferences'].includes(name))
     inputDiagnostics?.record('action',{action:name});
   switch (name) {
-    case 'view': if(!compact)win.setSize(690,500,true);break;
+    case 'view': if(!compact){const {width,height}=panelSize();win.setSize(width,height,true);}break;
+    case 'resize-panel': {
+      if(compact) return null;
+      const area=screen.getDisplayMatching(win.getBounds()).workArea;
+      const width=Math.max(PANEL_MIN.width,Math.min(Math.round(Number(payload?.width))||690,PANEL_MAX_WIDTH,area.width));
+      const height=Math.max(PANEL_MIN.height,Math.min(Math.round(Number(payload?.height))||500,area.height));
+      win.setSize(width,height,false);
+      if(payload?.done){preferences.panelSize={width,height};save();}
+      return null;
+    }
     case 'compact': setCompact(Boolean(payload)); break;
     case 'toggle-window': toggleWindow(); break;
     case 'toggle-privacy':
       preferences.contentProtection = !preferences.contentProtection;
       applyPrivacy();updateTray();save();update();break;
     case 'connect': await connect(); break;
-    case 'choose-provider': {
-      const enabled=!busy && !requesting && !connecting;
-      Menu.buildFromTemplate(PROVIDERS.map(p=>({label:p.name,type:'radio',checked:selectedProvider===p.id,enabled,click:()=>void action('provider',p.id).catch(e=>report(e.message))}))).popup({window:win});break;
+    case 'choose-answer': {
+      const locked=busy || requesting;
+      const choose=payload=>void action('answer-model',payload).catch(e=>report(e.message));
+      const model=models.find(m=>m.model===selectedModel);
+      Menu.buildFromTemplate([
+        {label:'Answer with',enabled:false},
+        ...PROVIDERS.map(p=>({label:p.name,type:'radio',checked:selectedProvider===p.id,enabled:!locked && !connecting,click:()=>void action('provider',p.id).catch(e=>report(e.message))})),
+        {type:'separator'},
+        ...(models.length?[
+          {label:'Model',enabled:false},
+          ...models.map(m=>({label:m.displayName || m.model,type:'radio',checked:m.model===selectedModel,enabled:!locked,click:()=>choose({model:m.model})})),
+          {type:'separator'},
+          {label:'Answer speed',enabled:!locked,submenu:[{label:'Standard',type:'radio',checked:selectedServiceTier==='default',click:()=>choose({serviceTier:'default'})},...(model?.serviceTiers||[]).filter(t=>t.id!=='default').map(t=>({label:`${t.name} · ${t.description || 'Faster answers'}${/usage/i.test(t.description||'')?'':' · increased usage'}`,type:'radio',checked:selectedServiceTier===t.id,click:()=>choose({serviceTier:t.id})}))]},
+          ...(model?.supportedReasoningEfforts?.length?[{label:'Reasoning effort',enabled:!locked,submenu:model.supportedReasoningEfforts.map(e=>({label:e.reasoningEffort,type:'radio',checked:e.reasoningEffort===selectedEffort,click:()=>choose({effort:e.reasoningEffort})}))}]:[]),
+        ]:[{label:connecting?`Connecting to ${backendName()}…`:`Reconnect ${backendName()}`,enabled:!connecting && !locked,click:()=>void action('connect').catch(e=>report(e.message))}]),
+      ]).popup({window:win});break;
     }
     case 'provider': {
       if(busy || requesting || connecting) throw new Error('Wait for the current answer or connection before switching providers.');
@@ -337,6 +396,8 @@ async function action(name, payload) {
         {label:'Transcript',click:()=>navigate('transcript')},
         {label:'Notes',click:()=>navigate('notes')},
         {type:'separator'},
+        {label:'Reading',submenu:readingMenu()},
+        {type:'separator'},
         {label:'New chat',enabled:!busy && !requesting && !audioBusy,click:()=>void action('new').catch(e=>report(e.message))},
         {label:'Dashboard…',click:()=>openDashboard()},
       ]).popup({window:win});break;
@@ -347,19 +408,6 @@ async function action(name, payload) {
       const primary=preferred.map(id=>modes.find(m=>m.id===id)).filter(Boolean);
       const others=modes.filter(m=>!preferred.includes(m.id));
       Menu.buildFromTemplate([...primary.map(entry),...(others.length?[{label:'Other modes',submenu:others.map(entry)}]:[]),{type:'separator'},{label:'Transcribe screenshots',type:'checkbox',checked:!!preferences.transcribeMode,enabled:!busy && !requesting,click:item=>void action('preferences',{transcribeMode:item.checked}).catch(e=>report(e.message))},{type:'separator'},{label:contextSummary(),enabled:false},{label:'Change mode & context…',click:()=>openDashboard('start')}]).popup({window:win});break;
-    }
-    case 'choose-model': {
-      if(busy || requesting) throw new Error('Wait for the answer before changing models.');
-      if(!models.length) throw new Error(`Connect to ${backendName()} to load your models.`);
-      const model=models.find(m=>m.model===selectedModel);
-      const choose=payload=>void action('answer-model',payload).catch(e=>report(e.message));
-      Menu.buildFromTemplate([
-        ...models.map(m=>({label:m.displayName || m.model,type:'radio',checked:m.model===selectedModel,click:()=>choose({model:m.model})})),
-        {type:'separator'},
-        {label:'Answer speed',submenu:[{label:'Standard',type:'radio',checked:selectedServiceTier==='default',click:()=>choose({serviceTier:'default'})},...(model?.serviceTiers||[]).filter(t=>t.id!=='default').map(t=>({label:`${t.name} · ${t.description || 'Faster answers'}${/usage/i.test(t.description||'')?'':' · increased usage'}`,type:'radio',checked:selectedServiceTier===t.id,click:()=>choose({serviceTier:t.id})}))]},
-        ...(model?.supportedReasoningEfforts?.length?[{label:'Reasoning effort',submenu:model.supportedReasoningEfforts.map(e=>({label:e.reasoningEffort,type:'radio',checked:e.reasoningEffort===selectedEffort,click:()=>choose({effort:e.reasoningEffort})}))}]:[]),
-      ]).popup({window:win});
-      break;
     }
     case 'answer-model': {
       if(busy || requesting) throw new Error('Wait for the answer before changing models.');
@@ -393,9 +441,11 @@ async function action(name, payload) {
       break;
     }
     case 'preferences': {
-      if(busy || requesting) throw new Error('Wait for the answer before changing its settings.');
+      if((busy || requesting) && Object.keys(payload).some(k=>!DISPLAY_PREFERENCES.includes(k))) throw new Error('Wait for the answer before changing its settings.');
       const next={...preferences};
-      for(const k of ['screenUse','transcribeMode','smart','autoNotes','contentProtection','noFocusWhenPrivate','showRequestDetails']) if(typeof payload[k]==='boolean') next[k]=payload[k];
+      for(const k of ['screenUse','transcribeMode','smart','autoNotes','contentProtection','noFocusWhenPrivate','showRequestDetails','focusView','livePreview']) if(typeof payload[k]==='boolean') next[k]=payload[k];
+      if(['small','medium','large'].includes(payload.textSize)) next.textSize=payload.textSize;
+      if(Number.isFinite(payload.panelOpacity)) next.panelOpacity=Math.round(Math.min(1,Math.max(.5,payload.panelOpacity))*100)/100;
       if(typeof payload.language==='string') next.language=payload.language.slice(0,60);
       if(['parakeet','codex'].includes(payload.speechToText)) next.speechToText=payload.speechToText;
       if(typeof payload.baseInstructions==='string') next.baseInstructions=payload.baseInstructions.trim() || BASE_INSTRUCTIONS;
@@ -495,7 +545,7 @@ async function action(name, payload) {
     }
     case 'listen':
       if (audioBusy || requesting) break;
-      audioBusy = true; problem = ''; update();
+      audioBusy = true; problem = ''; refreshCompact();
       try {
         if (listening) await audio.stop();
         else {
@@ -510,7 +560,7 @@ async function action(name, payload) {
           audioStatus = audio.usesCodex() ? 'Connecting to Codex dictation…' : 'Loading Parakeet…';
           await audio.start({ microphone, pid: audioPid, sessionId: activeId });
         }
-      } finally { audioBusy = false; update(); }
+      } finally { audioBusy = false; refreshCompact(); }
       break;
     case 'settings': {
       if (busy || requesting || listening || audioBusy) throw new Error('Stop the answer and audio before changing settings.');
@@ -578,13 +628,15 @@ else {
     if (!sessions.length) newSession(); else {activeId = sessions[0].id;modeId=active().modeId || modeId;}
     codex = new ProviderClient(path.join(dataDir, 'workspace'));
     audio = new AudioPipeline({ helper: captureBinary, python: path.join(project, '.venv/bin/python'), worker: path.join(root, 'scripts/transcribe.py'), directory: path.join(dataDir, 'audio-temp'),
-      dictation: new CodexDictation({ fetch: request => net.fetch(request) }), engine: preferences.speechToText });
+      dictation: new CodexDictation({ fetch: request => net.fetch(request) }), engine: preferences.speechToText, preview: () => preferences.livePreview !== false });
     audioStatus = idleAudioStatus();
     bindEvents();
     compact = active().messages.length === 0;
-    win = new BrowserWindow({ show:false, ...(process.platform==='darwin'?{type:'panel'}:{}), acceptFirstMouse:true, fullscreenable:false, hiddenInMissionControl:preferences.contentProtection, skipTaskbar:preferences.contentProtection, width: 690, height: compact ? 104 : 500, minWidth: 690, maxWidth: 690, minHeight: 104, title: 'Local Companion', backgroundColor: '#00000000', transparent: true, frame: false, roundedCorners: true, hasShadow: false, alwaysOnTop: true, webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true } });
+    win = new BrowserWindow({ show:false, ...(process.platform==='darwin'?{type:'panel'}:{}), acceptFirstMouse:true, fullscreenable:false, hiddenInMissionControl:preferences.contentProtection, skipTaskbar:preferences.contentProtection, width: panelSize().width, height: compact ? 104 : panelSize().height, minWidth: PANEL_MIN.width, maxWidth: PANEL_MAX_WIDTH, minHeight: 104, title: 'Local Companion', backgroundColor: '#00000000', transparent: true, frame: false, roundedCorners: true, hasShadow: false, alwaysOnTop: true, webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true } });
     movement=new WindowMovement({helper:captureBinary,move,canMove:()=>!quitting && !win.isDestroyed() && win.isVisible(),onError:report});
     win.on('hide',()=>movement.stop());win.on('closed',()=>movement.stop());
+    // Remember the expanded size however it was resized (corner handle or window edge).
+    win.on('resized',()=>rememberPanelSize());
     inputDiagnostics=new InputDiagnostics({win,ipcMain,directory:path.join(dataDir,'diagnostics'),
       getContext:()=>({busy,requesting,capturing,listening,audioBusy,private:preferences.contentProtection,noFocus:preferences.noFocusWhenPrivate})});
     win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });

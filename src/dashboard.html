@@ -76,6 +76,8 @@
       <h2>Audio</h2>
       <label class="row"><span>Speech to text</span><select id="speech-to-text"><option value="parakeet">Local Parakeet</option><option value="codex">Codex dictation (online, experimental)</option></select></label>
       <p id="speech-to-text-help" class="hint"></p>
+      <label class="row"><span>Show words as they’re spoken</span><input type="checkbox" id="live-preview"></label>
+      <p class="hint">Words appear in the live strip before the speaker pauses. Uses local Parakeet only and more processing while someone talks. Applies the next time you start Listen.</p>
       <label class="row"><span>Microphone</span><select id="microphone"><option value="">System default microphone</option></select></label>
       <label class="row"><span>Computer audio</span><select id="audio-source"><option value="">All applications</option></select></label>
       <div class="actions"><button id="refresh-apps" class="secondary">Choose an audio application…</button></div>
@@ -87,6 +89,14 @@
       <p class="hint">Hides the Dock icon and Mission Control window, and requests screen-capture exclusion. Modern macOS screen sharing can still capture windows.</p>
       <label class="row"><span>Keep focus in other apps</span><input type="checkbox" id="no-focus"></label>
       <p id="privacy-status" class="hint"></p>
+    </div>
+    <div class="card">
+      <h2>Reading</h2>
+      <label class="row"><span>Text size</span><select id="text-size"><option value="small">Small</option><option value="medium">Medium</option><option value="large">Large</option></select></label>
+      <label class="row"><span>Background</span><span class="range"><input type="range" id="panel-opacity" min="50" max="100" step="1" aria-label="Background opacity"><output id="panel-opacity-value"></output></span></label>
+      <p class="hint">A more solid background is easier to read over busy windows.</p>
+      <label class="row"><span>Focus on the latest answer</span><input type="checkbox" id="focus-view"></label>
+      <p class="hint">Shows only the newest question and answer. Earlier messages are one click away. Also under ··· → Reading in the companion.</p>
     </div>
     <div class="card">
       <h2>Answers</h2>

@@ -14,4 +14,5 @@ contextBridge.exposeInMainWorld('companion', {
   onNavigate: callback => ipcRenderer.on('navigate', (_event, value) => callback(value)),
   onScroll: callback => ipcRenderer.on('scroll', (_event, value) => callback(value)),
   onLevel: callback => ipcRenderer.on('level', (_event, value) => callback(value)),
+  onPartial: callback => ipcRenderer.on('partial', (_event, value) => callback(value)),
 });

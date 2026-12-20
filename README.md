@@ -10,9 +10,10 @@ This is a source release of a local prototype. It is inspired by Cluely's intera
 - **Screen → queue → Send:** collect multiple screenshots or attach PNG/JPEG files, remove any individually, then send with optional text. Capture alone does not request an answer.
 - **Listen → Send:** transcribe continuously and submit new speech on demand. Listening continues while an answer generates.
 - **Quick Assist:** explicitly capture and send a fresh screenshot with queued images, new speech and your message.
-- **Floating chat:** translucent panel, streamed Markdown and code, questions anchored near the top, screenshot previews and a jump-to-bottom button.
-- **Answer provider:** switch between Codex and Claude Code from the toolbar or the Dashboard. Each provider keeps its own model settings and session; switching carries the chat's earlier messages and images to the newly selected provider. Requests never fall back silently to the other provider.
-- **Model and mode pickers:** choose the provider's model, reasoning effort and advertised answer-speed tier; pick interview, coding, online-assessment, behavioral and other modes, or Plain to send only what you type, say or show.
+- **Floating chat:** translucent, resizable panel, streamed Markdown and code, questions anchored near the top, screenshot previews and a jump-to-bottom button.
+- **Glance reading:** a live words strip while listening, a status light, adjustable text size and background, focus on the latest answer and page-by-page scrolling, for reading while you do something else.
+- **Answer provider:** switch between Codex and Claude Code from the toolbar's answer chip or the Dashboard. Each provider keeps its own model settings and session; switching carries the chat's earlier messages and images to the newly selected provider. Requests never fall back silently to the other provider.
+- **Model and mode pickers:** the answer chip also chooses the provider's model, reasoning effort and advertised answer-speed tier; Mode picks interview, coding, online-assessment, behavioral and other modes, or Plain to send only what you type, say or show.
 - **Dashboard:** a separate window for setup: choose which saved context documents apply to the current chat, edit modes and reference files, browse history and change settings. It and the floating panel are never shown together.
 - **Transcribe screenshots:** optionally have the provider transcribe queued screenshots verbatim in a hidden request and send that text in their place.
 - **Local history:** save conversations, transcripts and notes; import text, PDF and DOCX context.
@@ -66,7 +67,7 @@ The one-time signing setup creates a personal certificate in a dedicated local k
 | Show / hide panel | Control–Option–Space |
 | Focus question input | Control–Option–P |
 | Move panel (hold to keep moving) | Command–Arrow |
-| Scroll answer | Control–Option–Shift–Up / Down |
+| Previous / next page of the answer | Control–Option–Shift–Up / Down |
 
 Screen shortcuts use physical key positions. On Canadian–CSA, the screen-only and combined keys are **è** and **à**. Shortcuts are editable in **Dashboard → Settings → Keyboard shortcuts** and may conflict with other applications.
 
@@ -75,14 +76,22 @@ Screen shortcuts use physical key positions. On Canadian–CSA, the screen-only 
 - Click **Screen** to queue a screenshot without submitting. Capture several views, add any text, then Send. The paperclip accepts multiple image files. Capturing temporarily hides the panel.
 - Choose **… → Quick Assist · screen + voice** or the combined shortcut to capture and send immediately. Automatic screen capture for typed messages is optional and initially off.
 - Click the square **Stop** button in the composer to interrupt thinking or generation. Click **Pause** to stop audio capture separately.
-- Click **Codex / Claude** beside Model to choose the answer provider. Wait for an active answer to finish before switching. Each completed answer shows which provider wrote it.
-- Open **Model** for model, effort and speed. Faster service tiers can consume more of your Codex allowance; the menu uses descriptions advertised by the provider. Claude offers the Fable, Opus, Sonnet and Haiku aliases with low to max effort; the label shows the version the CLI reports. Fast mode is Opus-only and billed as extra usage on subscriptions; when Claude declines it, the app says so and the answer uses standard speed. Your account determines which models can answer.
+- Click the **answer chip** (for example **Codex · GPT-6.1 Sol**) to choose the answer provider at the top of its menu. Wait for an active answer to finish before switching. Each completed answer shows which provider wrote it.
+- The same **answer chip** menu lists the model, reasoning effort and answer speed. Faster service tiers can consume more of your Codex allowance; the menu uses descriptions advertised by the provider. Claude offers the Fable, Opus, Sonnet and Haiku aliases with low to max effort; the label shows the version the CLI reports. Fast mode is Opus-only and billed as extra usage on subscriptions; when Claude declines it, the app says so and the answer uses standard speed. Your account determines which models can answer.
 - Open **Mode** to select a mode or toggle **Transcribe screenshots**. Edit instructions, background and reference files in **Dashboard → Modes**, and tick the context documents for the current chat on **Dashboard → Start**.
 - Hover or focus each image label for its preview. Copy appears after the response finishes; Retry is in the small response menu.
-- **…** contains Quick Assist, Transcript, Notes, New chat and Dashboard. The menu-bar icon also opens the Dashboard. The eye/incognito button toggles Privacy mode while leaving the panel visible.
-
+- **…** contains Quick Assist, Transcript, Notes, **Reading** (text size, background, focus on latest answer), New chat and Dashboard. The menu-bar icon also opens the Dashboard. The eye/incognito button toggles Privacy mode while leaving the panel visible.
 
 New chat / Command–N leaves an already fresh chat in place, preserving its draft and queued images.
+
+### Glance reading
+
+- **Live words strip:** while Listen runs, one line above the toolbar shows the last few words heard, newest at the right edge; older words fade out on the left. Computer audio is white, your microphone blue, and words already sent are dimmed. It also shows in the compact widget.
+- **Words as they’re spoken** (**Dashboard → Settings → Audio**, on by default, local Parakeet only): the capture helper writes the last 4 s of an unfinished utterance every 0.75 s; only the newest preview per source is transcribed, and only while no finished segment is waiting. Previews are display-only: the finished segment replaces them and is what gets sent. On a 41-second speech recording this added about 8 s of Parakeet work (roughly 20% busy while someone talks) and about twice the CPU, with no extra memory. Applies the next time you start Listen.
+- **Status light** beside **…**: green ready, pulsing blue thinking, blue answering, amber connecting or needs attention (hover for details). The panel edge glows briefly when the first words of an answer arrive.
+- **Reading settings** (**… → Reading**, or **Dashboard → Settings → Reading**): text size Small/Medium/Large (14/17/20 px, default Medium), background opacity 50–100% (default 68%), and **Focus on latest answer** (default on), which shows only the newest question as a one-line caption above its answer; **Show earlier messages** brings back the rest. Prose lines are capped at about 66 characters. Reading settings can change while an answer streams.
+- **Paging:** the scroll shortcuts move one screen at a time with a small overlap, and a page counter (for example 2/3) appears when the latest answer runs past one screen.
+- **Resizable panel:** drag the bottom-right corner (or an edge) of the expanded panel; width 600–1400 points. The size is remembered and the compact widget keeps the same width.
 
 ## Data and account usage
 
@@ -96,7 +105,7 @@ Application data lives in `~/Library/Application Support/Local Companion/`:
 
 - `history.json`: messages, transcripts, notes, settings, mode/reference text, image previews and separate Codex/Claude session IDs.
 - `images/`: attached image files.
-- `audio-temp/`: temporary WAV segments, normally removed after transcription.
+- `audio-temp/`: temporary WAV segments and live previews, normally removed after transcription.
 - `workspace/`: working directory for the companion's Codex and Claude processes.
 
 Each CLI also retains its normal local conversation state. There is no automatic history retention limit; an abrupt exit can leave temporary audio files. The repository ignores runtime state, recordings, screenshots, credentials, virtual environments and build outputs.
@@ -108,7 +117,7 @@ npm test                # Offline JS tests; macOS signing test uses the setup id
 npm run test:native     # Swift PCM/capture-buffer tests; macOS only
 ```
 
-The tests cover chat continuity, multiple-image queues, incremental speech, worker idle unloading and reloading, transcript flushing, cancellation transport, renderer behavior, audio readiness, Claude streaming/sign-in/cancellation handling, Claude model, effort and Fast-mode reporting, Transcribe mode, the Dashboard, provider routing and persistent signing identity. They do not call models; Claude tests use a local fixture in place of the CLI. CI runs the portable tests on Linux, where the macOS signing test is skipped.
+The tests cover chat continuity, multiple-image queues, incremental speech, worker idle unloading and reloading, transcript flushing, cancellation transport, renderer behavior, glance reading (live words strip, status light, focus view, paging and resizing), live-preview queueing, audio readiness, Claude streaming/sign-in/cancellation handling, Claude model, effort and Fast-mode reporting, Transcribe mode, the Dashboard, provider routing and persistent signing identity. They do not call models; Claude tests use a local fixture in place of the CLI. CI runs the portable tests on Linux, where the macOS signing test is skipped.
 
 Live checks are separate and consume account usage:
 
@@ -138,7 +147,7 @@ The source is organized as follows:
 
 ## Limits
 
-Transcription is emitted in utterance segments, not partial words. Audio channels are labeled Me/Computer, not verified speaker identities; speaker playback may be picked up by both. Headphones reduce duplicate pickup. Echo cancellation, diarization and automatic answering are not implemented.
+Transcription is emitted in utterance segments; the optional word-by-word preview is display-only and is replaced by each finished segment. Audio channels are labeled Me/Computer, not verified speaker identities; speaker playback may be picked up by both. Headphones reduce duplicate pickup. Echo cancellation, diarization and automatic answering are not implemented.
 
 Live answers use up to 24,000 new transcript characters; recaps and notes use up to 160,000. Reference files are limited to 20 MB input, 100,000 extracted characters per file and 200,000 per mode. Scanned PDFs need OCR. Full conversation histories, model context limits and provider behavior can affect answers.
 

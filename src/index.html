@@ -8,24 +8,25 @@
 <div id="error" class="error" role="alert" hidden><span></span><button id="dismiss-error" aria-label="Dismiss error">×</button></div>
 <nav id="view-nav" hidden><button id="view-back" class="quiet">← Back to answer</button><span id="view-title"></span></nav>
 <main id="content">
-  <section id="chat" class="view"><div id="welcome" class="empty"><h2>Ready for your next question</h2><p>Type a message or start Listen to add speech.<br>Screen queues a screenshot. Add as many as you need, then press Enter to send.</p></div><div id="messages" aria-live="polite"></div></section>
+  <section id="chat" class="view"><div id="welcome" class="empty"><h2>Ready for your next question</h2><p>Type a message or start Listen to add speech.<br>Screen queues a screenshot. Add as many as you need, then press Enter to send.</p></div><button id="show-earlier" class="quiet" hidden></button><div id="messages" aria-live="polite"></div></section>
   <section id="transcript" class="view" hidden><div class="transcript-header"><span id="capture-status" role="status">Start listening to see your live transcript.</span><div id="meters" hidden><span title="Microphone">Mic <meter id="me-meter" min="0" max="1" value="0"></meter></span><span title="Computer audio">Computer <meter id="pc-meter" min="0" max="1" value="0"></meter></span></div></div><div class="empty"><h2 id="transcript-empty-title">Ready to listen</h2><p id="transcript-empty-hint">Play a video or speak. Words appear here after a short pause.</p></div><span id="transcript-count" hidden></span><div class="view-actions"><button id="copy-transcript" class="secondary">Copy transcript</button><span class="hint">Select a line to ask about it.</span></div><div id="transcript-lines" aria-live="polite"></div></section>
   <section id="notes" class="view" hidden><div class="section-title"><h2>Session notes</h2><button data-action="notes" class="secondary">Generate notes</button></div><div class="view-actions"><button id="copy-notes" class="secondary">Copy notes</button><button data-action="email" class="secondary">Draft follow-up</button><button id="edit-notes" class="secondary">Edit notes</button><button id="end-session" class="secondary">End session & notes</button></div><div id="notes-content" class="markdown"></div><div id="notes-editor" hidden><textarea id="notes-text" class="editor" aria-label="Edit session notes"></textarea><button id="save-notes" class="secondary">Save notes</button></div></section>
 </main>
+<span id="page-indicator" aria-live="off" hidden></span>
 <button id="jump-latest" title="Jump to latest" aria-label="Jump to latest" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 5v14m-6-6 6 6 6-6"/></svg></button>
 <div id="screen-preview" role="tooltip" hidden><img alt="Viewed screen screenshot"></div>
-<footer><span class="connection"><i id="connection-dot"></i><span id="connection">Connecting…</span></span><span id="audio-status">Local Parakeet</span></footer>
+<div id="live" hidden><i id="live-dot" aria-hidden="true"></i><div id="live-words" aria-label="Latest words heard"></div></div>
 <div class="toolbar">
-  <div class="toolbar-left"><button id="more-toggle" class="icon-button" title="More" aria-label="More"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></button></div>
+  <div class="toolbar-left"><span id="status-light" role="status" aria-label="Connecting…" title="Connecting…"></span><button id="more-toggle" class="icon-button" title="More" aria-label="More"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></button></div>
   <div class="toolbar-center">
     <button id="screen" class="toolbar-button" title="Attach screenshot · Control–Option–' (è on Canadian–CSA)"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M8 21h8M12 18v3"/></svg><span>Screen</span></button>
     <button id="listen" class="toolbar-button listen" title="Listen · Control–Option–L"><svg viewBox="0 0 24 24"><path d="M3 10v4m4-8v12m5-16v20m5-16v12m4-8v4"/></svg><span>Listen</span></button>
     <i class="separator"></i>
-    <button id="provider-toggle" class="toolbar-button" title="Choose answer provider" aria-label="Choose answer provider"><span id="provider-label">Codex</span><span aria-hidden="true">⌄</span></button>
-    <button id="model-toggle" class="toolbar-button" title="Choose model" aria-label="Choose model"><svg class="grid-icon" viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="6" rx="2"/><rect x="14" y="4" width="6" height="6" rx="2"/><rect x="4" y="14" width="6" height="6" rx="2"/><rect x="14" y="14" width="6" height="6" rx="2"/></svg><span>Model</span></button>
+    <button id="answer-toggle" class="toolbar-button answer-button" title="Choose who answers" aria-label="Choose who answers"><span id="answer-label">Codex</span><span aria-hidden="true">⌄</span></button>
     <button id="mode-toggle" class="toolbar-button mode-button" title="Choose mode"><span id="active-mode">General</span><span aria-hidden="true">⌄</span></button>
   </div>
   <div class="toolbar-right"><button id="privacy-toggle" class="icon-button" title="Privacy mode off · Click to enable" aria-label="Privacy mode off · Click to enable" aria-pressed="false"><svg id="privacy-eye" aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg><svg id="privacy-incognito" aria-hidden="true" viewBox="0 0 24 24" hidden><path d="M5 11 7 4h4l2 1 3-1 3 7M2 11h20M10 18q2-2 4 0"/><circle cx="7" cy="18" r="3"/><circle cx="17" cy="18" r="3"/></svg></button></div>
 </div>
+<div id="resize-handle" title="Drag to resize" aria-hidden="true"></div>
 <script src="../node_modules/marked/lib/marked.umd.js"></script><script src="../node_modules/dompurify/dist/purify.min.js"></script><script src="renderer.js"></script>
 </body></html>

@@ -1,7 +1,7 @@
 const $ = id => document.getElementById(id);
 const escape = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const act = (name, value) => window.companion.action(name, value);
-const SHORTCUT_LABELS = {focus:'Type a question',assist:'Send',visibility:'Show / hide companion',listen:'Listen / pause',screenshot:'Queue screenshot',screenTranscript:'Quick Assist',transcribeMode:'Transcribe mode',new:'New chat',moveUp:'Move up',moveDown:'Move down',moveLeft:'Move left',moveRight:'Move right',scrollUp:'Scroll up',scrollDown:'Scroll down'};
+const SHORTCUT_LABELS = {focus:'Type a question',assist:'Send',visibility:'Show / hide companion',listen:'Listen / pause',screenshot:'Queue screenshot',screenTranscript:'Quick Assist',transcribeMode:'Transcribe mode',new:'New chat',moveUp:'Move up',moveDown:'Move down',moveLeft:'Move left',moveRight:'Move right',scrollUp:'Previous page',scrollDown:'Next page'};
 let state, page = 'start', editingModeId = null, editingTextId = null, historyKey = '';
 
 function setOptions(select, entries, selected) {
@@ -95,6 +95,12 @@ function renderSettings(s, busy) {
   if ($('microphone').dataset.options) $('microphone').value = s.microphone || '';
   for (const [id, key] of Object.entries(TOGGLES)) { $(id).checked = !!p[key]; $(id).disabled = busy; }
   $('no-focus').disabled = busy || !p.contentProtection;
+  // Reading settings stay available while an answer streams.
+  $('focus-view').disabled = false;
+  $('text-size').value = ['small', 'medium', 'large'].includes(p.textSize) ? p.textSize : 'medium';
+  const opacity = Math.round((Number.isFinite(p.panelOpacity) ? p.panelOpacity : .68) * 100);
+  if (document.activeElement !== $('panel-opacity')) $('panel-opacity').value = opacity;
+  $('panel-opacity-value').textContent = `${opacity}%`;
   $('language').value = p.language || 'Auto'; $('language').disabled = busy;
   $('speech-to-text').value = p.speechToText || 'parakeet'; $('speech-to-text').disabled = busy;
   $('speech-to-text-help').textContent = p.speechToText === 'codex'
@@ -110,7 +116,7 @@ function renderSettings(s, busy) {
   }
   if (document.activeElement !== $('base-instructions')) $('base-instructions').value = p.baseInstructions || '';
 }
-const TOGGLES = {'screen-use':'screenUse','smart':'smart','auto-notes':'autoNotes','content-protection':'contentProtection','no-focus':'noFocusWhenPrivate','request-details':'showRequestDetails'};
+const TOGGLES = {'live-preview':'livePreview','focus-view':'focusView','screen-use':'screenUse','smart':'smart','auto-notes':'autoNotes','content-protection':'contentProtection','no-focus':'noFocusWhenPrivate','request-details':'showRequestDetails'};
 
 document.addEventListener('click', event => {
   const nav = event.target.closest('[data-page],[data-goto]');
@@ -191,6 +197,8 @@ $('refresh-apps').onclick = async () => {
 };
 for (const [id, key] of Object.entries(TOGGLES)) $(id).onchange = () => act('preferences', { [key]: $(id).checked });
 $('language').onchange = () => act('preferences', { language: $('language').value });
+$('text-size').onchange = () => act('preferences', { textSize: $('text-size').value });
+$('panel-opacity').oninput = () => { $('panel-opacity-value').textContent = `${$('panel-opacity').value}%`; act('preferences', { panelOpacity: Number($('panel-opacity').value) / 100 }); };
 $('speech-to-text').onchange = () => act('preferences', { speechToText: $('speech-to-text').value });
 $('save-shortcuts').onclick = () => act('preferences', { shortcuts: Object.fromEntries([...document.querySelectorAll('[data-shortcut]')].map(el => [el.dataset.shortcut, el.value.trim()])) });
 $('save-base').onclick = () => act('preferences', { baseInstructions: $('base-instructions').value });

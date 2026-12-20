@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const { parseHTML } = require('linkedom');
 
-test('panel provider control routes through app actions and remains available when the backend is disconnected',async()=>{
+test('answer chip routes through app actions and remains available when the backend is disconnected',async()=>{
  const {window,document}=parseHTML(fs.readFileSync(require.resolve('../src/index.html'),'utf8'));const actions=[];
  window.companion={action:async(name,value)=>{actions.push({name,value});return {ok:true}},onState(){},onLevel(){},snapshot:async()=>({})};
  const context=vm.createContext({window,document,console,setTimeout,clearTimeout,marked:{parse:s=>s},DOMPurify:{sanitize:s=>s}});
@@ -12,10 +12,11 @@ test('panel provider control routes through app actions and remains available wh
  const h=require('./workflow-harness.cjs')();const fixture=JSON.parse(h.run('JSON.stringify(snapshot())'));
  fixture.selectedProvider='claude';fixture.connected=false;fixture.models=[];fixture.selectedModel='';fixture.status='Claude disconnected';
  context.fixture=fixture;vm.runInContext('render(fixture)',context);
- assert.equal(document.getElementById('provider-label').textContent,'Claude');
- assert.equal(document.getElementById('provider-toggle').disabled,false);
- assert.equal(document.getElementById('model-toggle').disabled,true);
- await document.getElementById('provider-toggle').onclick();assert.equal(actions.at(-1).name,'choose-provider');
+ assert.equal(document.getElementById('answer-label').textContent,'Claude · offline');
+ assert.equal(document.getElementById('answer-toggle').disabled,false,'switching provider stays possible while disconnected');
+ assert.equal(document.getElementById('provider-toggle'),null,'provider and model share one chip');
+ assert.equal(document.getElementById('model-toggle'),null);
+ await document.getElementById('answer-toggle').onclick();assert.equal(actions.at(-1).name,'choose-answer');
  assert.equal(document.getElementById('settings'),null,'settings live in the Dashboard, not the panel');
 });
 

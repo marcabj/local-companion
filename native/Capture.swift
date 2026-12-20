@@ -21,7 +21,10 @@ final class Segmenter {
     var voiced = 0
     var started = 0.0
     var lastMeter = 0.0
-    init(_ source: String, _ directory: String) { self.source = source; self.directory = directory }
+    // Live preview: every 0.75 s of an unfinished utterance is written for a quick, display-only transcription.
+    let partials: Bool
+    var lastPartial = 0
+    init(_ source: String, _ directory: String, partials: Bool = false) { self.source = source; self.directory = directory; self.partials = partials }
     func append(_ pcm: AVAudioPCMBuffer) throws {
         guard let pointer = pcm.floatChannelData?[0], pcm.frameLength > 0 else { return }
         let data = Array(UnsafeBufferPointer(start: pointer, count: Int(pcm.frameLength)))
@@ -35,21 +38,33 @@ final class Segmenter {
         }
         samples.append(contentsOf: data)
         if isVoice { silent = 0; voiced += data.count } else { silent += data.count }
-        if silent >= 9600 || samples.count >= 128000 { try flush() }
+        if silent >= 9600 || samples.count >= 128000 { try flush(); return }
+        if partials && voiced >= 1600 && silent < 4800 && samples.count - lastPartial >= 12000 {
+            lastPartial = samples.count
+            // The strip shows only the last few words, so the preview transcribes only the last 4 s.
+            let tail = max(0, samples.count - 64000)
+            let url = try write(prefix: "partial-", from: tail)
+            emit(["type": "partial", "path": url.path, "source": source, "at": started, "tail": tail > 0])
+        }
     }
     func flush() throws {
-        defer { samples.removeAll(keepingCapacity: true); silent = 0; voiced = 0 }
+        defer { samples.removeAll(keepingCapacity: true); silent = 0; voiced = 0; lastPartial = 0 }
         guard voiced >= 1600, !samples.isEmpty else { return }
-        let url = URL(fileURLWithPath: directory).appendingPathComponent(UUID().uuidString + ".wav")
+        let url = try write()
+        emit(["type": "segment", "path": url.path, "source": source, "at": started])
+    }
+    func write(prefix: String = "", from start: Int = 0) throws -> URL {
+        let url = URL(fileURLWithPath: directory).appendingPathComponent(prefix + UUID().uuidString + ".wav")
         let format = AVAudioFormat(standardFormatWithSampleRate: 16000, channels: 1)!
-        let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(samples.count))!
-        buffer.frameLength = AVAudioFrameCount(samples.count)
-        samples.withUnsafeBufferPointer { source in buffer.floatChannelData![0].update(from: source.baseAddress!, count: source.count) }
+        let count = samples.count - start
+        let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(count))!
+        buffer.frameLength = AVAudioFrameCount(count)
+        samples.withUnsafeBufferPointer { source in buffer.floatChannelData![0].update(from: source.baseAddress! + start, count: count) }
         do {
             let file = try AVAudioFile(forWriting: url, settings: [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 16000, AVNumberOfChannelsKey: 1, AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false])
             try file.write(from: buffer)
         }
-        emit(["type": "segment", "path": url.path, "source": source, "at": started])
+        return url
     }
 }
 
@@ -67,7 +82,7 @@ final class Capture: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, @un
     var io: AudioDeviceIOProcID?
     var failed = false // Accessed only on queue.
     var configurationObserver: NSObjectProtocol?
-    init(directory: String) { segmenters = [Segmenter("Me", directory), Segmenter("Computer", directory)] }
+    init(directory: String, partials: Bool = false) { segmenters = [Segmenter("Me", directory, partials: partials), Segmenter("Computer", directory, partials: partials)] }
     func start(microphone: String, pid: Int32?) async throws {
         guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else {
             throw AudioError.message("Allow Local Companion microphone access in System Settings → Privacy & Security → Microphone, then reopen the app.")
@@ -298,7 +313,7 @@ final class MovementShortcuts {
                 let file = try AVAudioFile(forReading: URL(fileURLWithPath: value("--test-wav")))
                 let directory = value("--output")
                 try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
-                let segmenter = Segmenter("Fixture", directory)
+                let segmenter = Segmenter("Fixture", directory, partials: CommandLine.arguments.contains("--partials"))
                 let converter = PCMConverter()
                 while file.framePosition < file.length {
                     let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 4800)!
@@ -316,7 +331,7 @@ final class MovementShortcuts {
             let directory = value("--listen")
             guard !directory.isEmpty else { throw AudioError.message("Expected --listen DIRECTORY, --sources, or --devices.") }
             try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
-            let capture = Capture(directory: directory)
+            let capture = Capture(directory: directory, partials: CommandLine.arguments.contains("--partials"))
             try await capture.start(microphone: value("--microphone"), pid: Int32(value("--pid")))
             while let command = await Task.detached(operation: { readLine() }).value {
                 if command.hasPrefix("flush:") {

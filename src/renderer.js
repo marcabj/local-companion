@@ -21,14 +21,11 @@ function render(s) {
   state = s;
   renderPrivacyToggle(!!s.preferences.contentProtection);
   document.body.classList.toggle('compact', s.compact);
-  $('connection').textContent = s.status; $('connection-dot').classList.toggle('ready', s.connected);
-  const provider=s.selectedProvider==='claude'?'Claude':'Codex';
-  $('provider-label').textContent=provider;
-  $('provider-toggle').title=`Route answers to ${provider} · Choose provider`;
-  $('provider-toggle').setAttribute('aria-label',`Answer provider: ${provider}. Choose provider`);
-  $('provider-toggle').disabled=s.busy || s.requesting || s.connecting;
-  $('audio-status').textContent = s.audioStatus; $('error').hidden = !s.problem; $('error').querySelector('span').textContent = s.problem;
-  $('model-toggle').title='Choose model · '+(s.models.find(m=>m.model===s.selectedModel)?.displayName || s.selectedModel || 'Connecting…')+' · '+s.selectedEffort+' · '+(s.models.find(m=>m.model===s.selectedModel)?.serviceTiers?.find(t=>t.id===s.selectedServiceTier)?.name || 'Standard'); $('model-toggle').disabled=s.busy || s.requesting || !s.models.length; $('send').hidden = s.busy; $('stop').hidden = !s.busy;
+  renderReading(s.preferences);
+  renderAnswerChip(s);
+  renderStatusLight(s);
+  $('error').hidden = !s.problem; $('error').querySelector('span').textContent = s.problem;
+  $('send').hidden = s.busy; $('stop').hidden = !s.busy;
   $('send').disabled = !s.connected || s.requesting || s.capturing; $('send').title = 'Send message, attached images and new speech'+(s.preferences.shortcuts?.assist?' · '+s.preferences.shortcuts.assist.replaceAll('Alt','Option').replaceAll('+','–'):'');
   $('screen').disabled=s.requesting || s.capturing;
   $('question').placeholder=s.transcribing?'Transcribing screenshots…':s.preferences.transcribeMode?'Transcribe mode · queued screenshots are sent as text':'Message, attach screenshots, or send new speech';
@@ -50,8 +47,11 @@ function render(s) {
   $('transcript-empty-hint').textContent = s.audioBusy ? (s.preferences?.speechToText === 'codex' ? 'Connecting to Codex dictation and opening your audio inputs.' : 'Loading Parakeet and opening your audio inputs.') : 'Play a video or speak. Words appear here after a short pause.';
   updateCaptureStatus();
   renderAttachments(s.attachments || []);
+  renderLive(s);
   $('transcript-count').textContent = s.session.transcript.length || '';
   renderMessages(s);
+  maybeGlow(s);
+  renderEarlier();
   if (expanding) followLatestMessage();
   updateMessageScroll();
   const tk = JSON.stringify(s.session.transcript);
@@ -102,6 +102,7 @@ function updateMessageScroll() {
   const below = visible && content.scrollHeight - content.scrollTop - content.clientHeight > 4;
   $('jump-latest').hidden = !below;
   content.classList.toggle('more-below', !!below);
+  updatePageIndicator();
 }
 const copyIcon = '<svg aria-hidden="true" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V4H4v12h4"/></svg>';
 const copiedIcon = '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></svg>';
@@ -145,8 +146,9 @@ function renderMessages(s) {
       article.dataset.signature = signature;
     });
     while(container.children.length > s.session.messages.length) container.lastElementChild.remove();
+    markLatestTurn();
     const turn = `${s.session.id}:${s.session.messages.length}`;
-    if(turn !== latestTurnKey) { latestTurnKey = turn; followLatestMessage(); }
+    if(turn !== latestTurnKey) { latestTurnKey = turn; showEarlier = false; renderEarlier(); followLatestMessage(); }
     else layoutLatestTurn();
     messagesKey = key;
   }
@@ -155,8 +157,7 @@ $('compact-toggle').onclick = () => act('compact', !state.compact);
 $('more-toggle').onclick=()=>act('more');
 $('mode-toggle').onclick=()=>act('choose-mode');
 $('view-back').onclick=()=>showView('chat');
-$('model-toggle').onclick = () => act('choose-model');
-$('provider-toggle').onclick = () => act('choose-provider');
+$('answer-toggle').onclick = () => act('choose-answer');
 $('privacy-toggle').onclick = () => act('toggle-privacy');
 $('ask-form').onsubmit = event => {event.preventDefault();return submit('assist');};
 $('question').onpointerdown=()=>{if(state?.preferences?.contentProtection && state?.preferences?.noFocusWhenPrivate)act('type-question');};
@@ -215,7 +216,8 @@ $('edit-notes').onclick=()=>{$('notes-editor').hidden=false;$('notes-text').valu
 $('save-notes').onclick=async()=>{await act('save-notes',$('notes-text').value);$('notes-editor').hidden=true;};
 window.companion.onCommand?.(command=>{if(command==='focus-question'){$('question').focus();return;}if(command==='screen'){act('screen');return;}if(['assist','latest','screen-transcript'].includes(command))submit(command);});
 window.companion.onNavigate?.(async view=>{if(view!=='new')await act('compact',false);showView(view==='new'?'chat':view);});
-window.companion.onScroll?.(delta=>$('content').scrollBy({top:delta,behavior:'smooth'}));
+window.companion.onScroll?.(direction=>page(Math.sign(direction)||1));
+window.companion.onPartial?.(partial=>{livePartials[partial.source]=partial.text?{text:partial.text,at:partial.at,tail:!!partial.tail}:null;if(state)renderLive(state);});
 window.companion.onState(render);
 if(typeof ResizeObserver === 'function') {
   const answerResize = new ResizeObserver(layoutLatestTurn);
@@ -231,3 +233,136 @@ function updateCaptureStatus() {
 }
 window.companion.onLevel(value => { $(value.source === 'Me' ? 'me-meter' : 'pc-meter').value = value.value; if (value.value > .032) lastHeard[value.source] = Date.now(); updateCaptureStatus(); });
 window.companion.snapshot().then(s => { if (s.session) render(s); });
+
+// Glance reading: text size, background opacity and focus on the latest answer.
+function renderReading(p = {}) {
+  const size = ['small', 'medium', 'large'].includes(p.textSize) ? p.textSize : 'medium';
+  for (const option of ['small', 'medium', 'large']) document.body.classList.toggle('text-' + option, option === size);
+  const alpha = Number.isFinite(p.panelOpacity) ? Math.min(1, Math.max(.5, p.panelOpacity)) : .68;
+  document.body.style.setProperty?.('--panel-alpha', String(alpha));
+  document.body.classList.toggle('focus', !!p.focusView);
+}
+// One chip for who answers: provider, model and speed.
+function renderAnswerChip(s) {
+  const provider = s.selectedProvider === 'claude' ? 'Claude' : 'Codex';
+  const model = s.models?.find(m => m.model === s.selectedModel);
+  const name = model?.displayName || s.selectedModel || '';
+  const tier = model?.serviceTiers?.find(t => t.id === s.selectedServiceTier)?.name;
+  const label = s.connecting ? `${provider} · connecting…` : !s.connected ? `${provider} · offline` : name ? `${provider} · ${name}` : provider;
+  const detail = [s.connected && name, s.connected && s.selectedEffort, tier && tier !== 'Standard' && tier].filter(Boolean).join(' · ');
+  $('answer-label').textContent = label;
+  const title = `Answers from ${provider}${detail ? ' · ' + detail : ''} · Choose provider, model and speed`;
+  $('answer-toggle').title = title; $('answer-toggle').setAttribute('aria-label', title);
+  $('answer-toggle').disabled = !!(s.busy || s.requesting);
+}
+// One light for the answer: ready, thinking, answering or needs attention.
+function answerState(s) {
+  const provider = s.selectedProvider === 'claude' ? 'Claude' : 'Codex';
+  const latest = s.session?.messages?.at(-1);
+  if (s.problem) return ['problem', s.problem];
+  if (s.connecting) return ['connecting', `Connecting to ${provider}…`];
+  if (!s.connected) return ['problem', s.status || `${provider} disconnected`];
+  if (s.transcribing) return ['thinking', 'Transcribing screenshots…'];
+  if (s.busy && latest?.role === 'assistant' && latest.text) return ['answering', 'Answering…'];
+  if (s.busy || s.requesting) return ['thinking', 'Thinking…'];
+  return ['ready', s.status || `${provider} connected`];
+}
+function renderStatusLight(s) {
+  const [kind, label] = answerState(s), light = $('status-light');
+  light.className = kind; light.title = label; light.setAttribute('aria-label', label);
+}
+// A brief edge glow when the first words of an answer arrive.
+let waitingAnswer = '', glowTimer;
+function maybeGlow(s) {
+  const messages = s.session?.messages || [], latest = messages.at(-1);
+  const key = `${s.session?.id}:${messages.length}`;
+  if (latest?.role !== 'assistant') return;
+  if (!latest.text && latest.state === 'working') { waitingAnswer = key; return; }
+  if (latest.text && waitingAnswer === key) {
+    waitingAnswer = '';
+    document.body.classList.remove('answer-arrived'); void document.body.offsetWidth;
+    document.body.classList.add('answer-arrived');
+    clearTimeout(glowTimer); glowTimer = setTimeout(() => document.body.classList.remove('answer-arrived'), 1400);
+  }
+}
+// Focus view shows only the latest turn; earlier messages stay one click away.
+let showEarlier = false;
+function markLatestTurn() {
+  const container = $('messages'), last = container.lastElementChild;
+  for (const element of container.children) element.classList.remove('latest-turn');
+  if (!last) return;
+  last.classList.add('latest-turn');
+  if (last.classList.contains('assistant') && last.previousElementSibling?.classList.contains('user')) last.previousElementSibling.classList.add('latest-turn');
+}
+function renderEarlier() {
+  const button = $('show-earlier'), focus = document.body.classList.contains('focus');
+  const earlier = Math.max(0, $('messages').children.length - $('messages').querySelectorAll('.latest-turn').length);
+  button.hidden = !focus || !earlier;
+  button.textContent = showEarlier ? 'Hide earlier messages' : `Show earlier messages (${Math.ceil(earlier / 2)})`;
+  document.body.classList.toggle('show-earlier', showEarlier);
+  document.body.classList.toggle('has-earlier', focus && earlier > 0);
+}
+$('show-earlier').onclick = () => { showEarlier = !showEarlier; renderEarlier(); followLatestMessage(); };
+// Paging: each step keeps a little overlap so the reader never loses their place.
+const PAGE_OVERLAP = 72;
+const pageStep = () => Math.max(120, $('content').clientHeight - PAGE_OVERLAP);
+function page(direction) { $('content').scrollBy({ top: direction * pageStep(), behavior: 'smooth' }); }
+function latestTurnStart() {
+  const first = $('messages').querySelector('.latest-turn');
+  if (!first) return null;
+  const content = $('content');
+  return content.scrollTop + first.getBoundingClientRect().top - content.getBoundingClientRect().top - 6;
+}
+function updatePageIndicator() {
+  const indicator = $('page-indicator'), content = $('content');
+  const start = currentView === 'chat' && !state?.compact ? latestTurnStart() : null;
+  if (start === null || !Number.isFinite(start)) { indicator.hidden = true; return; }
+  const step = pageStep(), rest = content.scrollHeight - Math.max(0, start) - content.clientHeight;
+  const total = 1 + Math.max(0, Math.ceil((rest - 4) / step));
+  if (!(total > 1) || content.scrollTop < start - 4) { indicator.hidden = true; return; }
+  const current = Math.min(total, 1 + Math.max(0, Math.round((content.scrollTop - Math.max(0, start)) / step)));
+  indicator.textContent = `${current}/${total}`; indicator.hidden = false;
+}
+// Live words: the last few words heard, newest at the right edge. Words already sent are dimmed.
+let livePartials = {};
+function liveWords(s) {
+  const session = s.session || {}, sent = new Set(session.sentTranscriptKeys || []);
+  const items = (session.transcript || []).slice(-6).map(t => ({ source: t.source, text: t.text, at: t.at, sent: sent.has(t.id || JSON.stringify([t.at, t.source, t.text])) }));
+  let recent = items;
+  for (const [source, partial] of Object.entries(livePartials)) {
+    if (!partial?.text) continue;
+    // A long utterance is previewed from its last few seconds only, so older lines would leave a gap before it.
+    if (partial.tail) recent = recent.filter(item => item.partial || item.at >= partial.at);
+    recent.push({ source, text: partial.text, at: partial.at, partial: true });
+  }
+  const ordered = recent.sort((a, b) => a.at - b.at);
+  return ordered.flatMap(item => String(item.text).split(/\s+/).filter(Boolean).map(word => ({ ...item, word }))).slice(-40);
+}
+function renderLive(s) {
+  const show = !!(s.listening || s.audioBusy || s.pendingAudio);
+  $('live').hidden = !show; document.body.classList.toggle('live-on', show);
+  if (!s.listening && !s.pendingAudio) livePartials = {};
+  if (!show) return;
+  const warning = /failed|stopped/i.test(s.audioStatus || '');
+  $('live-dot').classList.toggle('starting', !!s.audioBusy); $('live-dot').classList.toggle('warn', warning);
+  $('live').title = s.audioStatus || '';
+  const words = liveWords(s);
+  $('live-words').innerHTML = words.length
+    ? words.map(w => `<span class="w ${w.source === 'Me' ? 'me' : 'them'}${w.sent ? ' sent' : ''}${w.partial ? ' partial' : ''}">${escape(w.word)}</span>`).join('') + (s.pendingAudio ? '<span class="live-pending" aria-hidden="true">…</span>' : '')
+    : `<span class="live-hint">${escape(s.audioBusy ? s.audioStatus : warning ? s.audioStatus : s.pendingAudio ? 'Transcribing…' : 'Listening…')}</span>`;
+}
+// Resize the expanded panel from its bottom-right corner; the size is remembered.
+let resizing = null;
+const nextFrame = fn => typeof requestAnimationFrame === 'function' ? requestAnimationFrame(fn) : setTimeout(fn, 16);
+$('resize-handle').onpointerdown = event => {
+  if (state?.compact) return;
+  event.preventDefault(); $('resize-handle').setPointerCapture?.(event.pointerId);
+  resizing = { x: event.screenX, y: event.screenY, width: window.innerWidth, height: window.innerHeight, frame: 0, next: null };
+};
+$('resize-handle').onpointermove = event => {
+  if (!resizing) return;
+  resizing.next = { width: Math.round(resizing.width + event.screenX - resizing.x), height: Math.round(resizing.height + event.screenY - resizing.y) };
+  if (!resizing.frame) resizing.frame = nextFrame(() => { if (!resizing) return; resizing.frame = 0; act('resize-panel', resizing.next); });
+};
+const endResize = () => { if (!resizing) return; const next = resizing.next; resizing = null; if (next) act('resize-panel', { ...next, done: true }); };
+$('resize-handle').onpointerup = endResize; $('resize-handle').onpointercancel = endResize;

@@ -77,3 +77,6 @@ input[type=search]{flex:1}
 .error{display:flex;align-items:center;gap:12px;background:#3a1715;border:1px solid #ff8a8040;color:#ffd7d3;border-radius:10px;padding:10px 12px;margin:4px 0 14px;max-width:640px;font-size:12px;line-height:1.5}
 .error span{flex:1}
 .error button{font-size:16px;padding:0 6px}
+.row .range{width:58%;display:flex;align-items:center;gap:10px}
+.row .range input{flex:1;width:auto;min-width:0;accent-color:#a6d4c5}
+.row .range output{flex:0 0 3.2em;text-align:right;color:rgba(255,255,255,.7);font-variant-numeric:tabular-nums}
