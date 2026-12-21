@@ -128,3 +128,6 @@ body.tucked.controls-in #page-indicator{bottom:64px}
 body.tucked.controls-in.live-on #jump-latest{bottom:94px}
 body.tucked.controls-in.live-on #page-indicator{bottom:98px}
 @media(prefers-reduced-motion:reduce){body.tucked .composer,body.tucked .toolbar{transition:none}}
+/* With Listen on, the live words stay readable: when the toolbar slides in, the strip rides above it. */
+body.tucked #live{position:relative;z-index:21;transition:transform .16s ease}
+body.tucked.controls-in.live-on #live{transform:translateY(-48px);background:rgba(20,24,26,.97)}
