@@ -50,8 +50,8 @@ body.compact #jump-latest,body.compact #screen-preview,body.settings-view #jump-
 @media(prefers-reduced-motion:reduce){.loading-dot{animation:none}}
 
 /* Glance reading */
-body{--answer-size:17px}
-body.text-small{--answer-size:14px}
+body{--answer-size:15px}
+body.text-small{--answer-size:13px}
 body.text-large{--answer-size:20px}
 .markdown{font-size:var(--answer-size);line-height:1.55}
 .markdown h1,.markdown h2,.markdown h3{font-size:1.12em}
@@ -60,17 +60,11 @@ body.text-large{--answer-size:20px}
 body.text-large .markdown pre code{font-size:16px}
 .markdown>:not(pre):not(table){max-width:66ch}
 .message.user .text{font-size:calc(var(--answer-size) - 3px)}
-/* Focus view: only the latest question (as a one-line caption) and its answer. */
-body.focus:not(.show-earlier) #messages>.message:not(.latest-turn){display:none}
+/* Focus view: the latest question shows as a one-line caption above its answer; earlier messages stay above it. */
 body.focus .message.user.latest-turn{align-items:stretch;padding:2px 12px 8px}
 body.focus .message.user.latest-turn .text{max-width:100%;background:none;box-shadow:none;border-radius:0;padding:0;font-weight:400;font-size:12px;line-height:18px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 body.focus .message.user.latest-turn .request-context{margin-left:0}
-#show-earlier{display:block;margin:0 0 6px 6px}
 #chat{position:relative}
-body.focus:not(.show-earlier) #show-earlier{position:absolute;z-index:2;top:4px;right:14px;margin:0;padding:4px 8px}
-body.focus.has-earlier:not(.show-earlier) .message.user.latest-turn .text{margin-right:180px}
-/* While earlier messages are open, keep "Hide earlier messages" pinned at the top of the view. */
-body.focus.show-earlier #show-earlier{position:sticky;z-index:3;top:4px;width:fit-content;margin:0 8px 6px auto;padding:4px 10px;background:rgba(30,34,36,.92);color:#ffffffc0;border-radius:8px}
 /* Toolbar: status light beside More, one chip for who answers. */
 .toolbar{grid-template-columns:64px minmax(0,1fr) 64px}
 .toolbar-left{display:flex;align-items:center}
@@ -131,3 +125,18 @@ body.tucked.controls-in.live-on #page-indicator{bottom:98px}
 /* With Listen on, the live words stay readable: when the toolbar slides in, the strip rides above it. */
 body.tucked #live{position:relative;z-index:21;transition:transform .16s ease}
 body.tucked.controls-in.live-on #live{transform:translateY(-48px);background:rgba(20,24,26,.97)}
+/* Code colours (highlight.js). Comments stay bright: they are the words read aloud while coding. */
+.markdown pre code.hljs{color:#f5f5f5;background:transparent}
+.hljs-keyword,.hljs-selector-tag,.hljs-doctag{color:#d6a8ff}
+.hljs-type,.hljs-built_in,.hljs-title.class_,.hljs-title.class_.inherited__{color:#72d6ff}
+.hljs-title.function_,.hljs-title{color:#8fb8ff}
+.hljs-string,.hljs-regexp,.hljs-char.escape_{color:#b5e48c}
+.hljs-number,.hljs-literal,.hljs-symbol{color:#ffbe7a}
+.hljs-meta,.hljs-meta .hljs-keyword{color:#ff9e7a}.hljs-meta .hljs-string{color:#b5e48c}
+.hljs-comment,.hljs-quote{color:#9fe0b8}
+.hljs-params,.hljs-variable,.hljs-operator,.hljs-punctuation,.hljs-property,.hljs-attr{color:inherit}
+
+/* Long code lines wrap; a wrapped line continues two columns past its own indentation. */
+.markdown pre code.hljs{display:block;white-space:pre-wrap;overflow-wrap:anywhere}
+.code-line{display:block}
+.code-line.indent-0{padding-left:2ch;text-indent:-2ch}.code-line.indent-1{padding-left:3ch;text-indent:-3ch}.code-line.indent-2{padding-left:4ch;text-indent:-4ch}.code-line.indent-3{padding-left:5ch;text-indent:-5ch}.code-line.indent-4{padding-left:6ch;text-indent:-6ch}.code-line.indent-5{padding-left:7ch;text-indent:-7ch}.code-line.indent-6{padding-left:8ch;text-indent:-8ch}.code-line.indent-7{padding-left:9ch;text-indent:-9ch}.code-line.indent-8{padding-left:10ch;text-indent:-10ch}.code-line.indent-9{padding-left:11ch;text-indent:-11ch}.code-line.indent-10{padding-left:12ch;text-indent:-12ch}.code-line.indent-11{padding-left:13ch;text-indent:-13ch}.code-line.indent-12{padding-left:14ch;text-indent:-14ch}.code-line.indent-13{padding-left:15ch;text-indent:-15ch}.code-line.indent-14{padding-left:16ch;text-indent:-16ch}.code-line.indent-15{padding-left:17ch;text-indent:-17ch}.code-line.indent-16{padding-left:18ch;text-indent:-18ch}.code-line.indent-17{padding-left:19ch;text-indent:-19ch}.code-line.indent-18{padding-left:20ch;text-indent:-20ch}.code-line.indent-19{padding-left:21ch;text-indent:-21ch}.code-line.indent-20{padding-left:22ch;text-indent:-22ch}.code-line.indent-21{padding-left:23ch;text-indent:-23ch}.code-line.indent-22{padding-left:24ch;text-indent:-24ch}.code-line.indent-23{padding-left:25ch;text-indent:-25ch}.code-line.indent-24{padding-left:26ch;text-indent:-26ch}.code-line.indent-25{padding-left:27ch;text-indent:-27ch}.code-line.indent-26{padding-left:28ch;text-indent:-28ch}.code-line.indent-27{padding-left:29ch;text-indent:-29ch}.code-line.indent-28{padding-left:30ch;text-indent:-30ch}.code-line.indent-29{padding-left:31ch;text-indent:-31ch}.code-line.indent-30{padding-left:32ch;text-indent:-32ch}.code-line.indent-31{padding-left:33ch;text-indent:-33ch}.code-line.indent-32{padding-left:34ch;text-indent:-34ch}

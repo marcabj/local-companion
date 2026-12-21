@@ -43,7 +43,9 @@ let audioStatus = 'Local Parakeet';
 const idleAudioStatus = (p = preferences) => p.speechToText==='codex' ? 'Codex dictation' : 'Local Parakeet';
 let saveTimer, renderTimer, transcription = null;
 let compact = true, quitting = false, requesting = false, captureStartedAt = null;
-const DEFAULT_SHORTCUTS = {focus:'Control+Alt+P',assist:'Control+Alt+Return', visibility:IS_WINDOWS?'Control+Alt+H':'Control+Alt+Space', listen:'Control+Alt+L', screenshot:"Control+Alt+'",screenTranscript:'Control+Alt+\\', transcribeMode:'Control+Alt+T', new:'Control+Alt+N', ...Object.fromEntries(['Up','Down','Left','Right'].map(d=>['move'+d,(IS_WINDOWS?'Control+':'Command+')+d])),scrollUp:'Control+Alt+Shift+Up',scrollDown:'Control+Alt+Shift+Down'};
+// Ctrl+Alt+Space is often held by another Windows app; show/hide then falls back to this.
+const VISIBILITY_FALLBACK = 'Control+Alt+H';
+const DEFAULT_SHORTCUTS = {focus:'Control+Alt+P',assist:'Control+Alt+K', visibility:'Control+Alt+Space', listen:'Control+Alt+L', screenshot:'Control+Alt+J',screenTranscript:'Control+Alt+\\', transcribeMode:'Control+Alt+T', new:'Control+Alt+N', ...Object.fromEntries(['Up','Down','Left','Right'].map(d=>['move'+d,(IS_WINDOWS?'Control+':'Command+')+d])),scrollUp:'Control+Alt+Shift+Up',scrollDown:'Control+Alt+Shift+Down'};
 let preferences = {conversationVersion:2,speechToText:IS_WINDOWS?'codex':'parakeet',screenUse:false,transcribeMode:false,smart:false,language:'Auto',autoNotes:true,contentProtection:false,noFocusWhenPrivate:false,textSize:'medium',panelOpacity:.68,focusView:true,tuckControls:true,livePreview:true,panelSize:{width:690,height:500},baseInstructions:BASE_INSTRUCTIONS,shortcuts:{...DEFAULT_SHORTCUTS}};
 // Reading preferences can change while an answer is streaming.
 const DISPLAY_PREFERENCES = ['textSize','panelOpacity','focusView','tuckControls'];
@@ -208,17 +210,20 @@ async function captureScreen(forRequest = false) {
   if (capturing || (requesting && !forRequest)) throw new Error('Wait for the current capture or send.');
   capturing=true;update();
   let visible=false, focused=false;
+  // On Windows the panel stays on screen and is excluded from the capture (WDA_EXCLUDEFROMCAPTURE),
+  // so it doesn't blink off and back on; elsewhere it is hidden while the screen is captured.
+  const exclude=IS_WINDOWS;
   try {
     visible=win.isVisible(); focused=win.isFocused();
     const display = screen.getDisplayMatching(win.getBounds());
     const scale = Math.min(1, 1920 / Math.max(display.size.width, display.size.height));
-    win.hide();
-    await new Promise(r => setTimeout(r, 180));
+    if(exclude) win.setContentProtection(true); else win.hide();
+    await new Promise(r => setTimeout(r, exclude ? 120 : 180));
     const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: Math.round(display.size.width * scale), height: Math.round(display.size.height * scale) } });
     const source = sources.find(s => s.display_id === String(display.id)) || sources[0];
     if (!source || source.thumbnail.isEmpty()) throw new Error(IS_WINDOWS ? 'Windows did not return a screenshot. Try again.' : 'Enable Local Companion under System Settings → Privacy & Security → Screen & System Audio Recording, then reopen the app.');
     await setAttachment(source.thumbnail.toPNG(), 'Screen');
-  } finally {capturing=false;update();if (visible) showWindow({focus:focused}); }
+  } finally {capturing=false;update();if(exclude) win.setContentProtection(!!preferences.contentProtection);else if (visible) showWindow({focus:focused}); }
 }
 async function setAttachment(bytes, name) {
   const image = nativeImage.createFromBuffer(bytes);
@@ -314,6 +319,10 @@ async function registerShortcuts(next, {partial=false}={}) {
     if(!accelerator || !handlers[name] || (movement && name.startsWith('move') && heldChord(accelerator))) continue;
     let registered=false;
     try { registered=globalShortcut.register(accelerator,()=>Promise.resolve().then(handlers[name]).catch(e=>report(e.message))); } catch {}
+    if(!registered && IS_WINDOWS && name==='visibility' && accelerator==='Control+Alt+Space' && !values.includes(VISIBILITY_FALLBACK)) {
+      try { registered=globalShortcut.register(VISIBILITY_FALLBACK,()=>Promise.resolve().then(toggleWindow).catch(e=>report(e.message))); } catch {}
+      if(registered) { status=`Ctrl+Alt+Space is used by another app, so show/hide is on Ctrl+Alt+H.`; continue; }
+    }
     if(registered) continue;
     if(!partial) { globalShortcut.unregisterAll(); throw new Error(`Shortcut ${accelerator} is unavailable. Choose another combination.`); }
     unavailable.push(accelerator);
@@ -588,7 +597,8 @@ async function action(name, payload) {
       if (busy || requesting || capturing || audioBusy || audio.pending.size) throw new Error('Wait for the current answer or pending transcription before switching sessions.');
       await audio.stop();
       if(name==='new' && isFreshChat()) return;
-      if (name === 'new') newSession(); else if (sessions.some(s => s.id === payload)) {activeId = payload;modeId=active().modeId || modeId;}
+      // Screenshots queued but not yet sent move into the new chat; they are usually the next question.
+      if (name === 'new') {const queued=active()?.attachments || [];if(active()) active().attachments=[];newSession().attachments=queued;} else if (sessions.some(s => s.id === payload)) {activeId = payload;modeId=active().modeId || modeId;}
       problem = ''; setCompact(name === 'new'); win.webContents.send('navigate',name==='new'?'new':'chat'); save(); update(); break;
     }
     case 'listen':
@@ -651,10 +661,15 @@ else {
     try {
       const saved = JSON.parse(await fs.readFile(path.join(dataDir, 'history.json'), 'utf8'));
       preferences={...preferences,...saved.preferences,shortcuts:{...DEFAULT_SHORTCUTS,...saved.preferences?.shortcuts}};
+      // Ctrl+Alt+H was the earlier Windows default for show/hide; it moves to Ctrl+Alt+Space (with H as the fallback).
+      if(IS_WINDOWS && preferences.shortcuts.visibility===VISIBILITY_FALLBACK) preferences.shortcuts.visibility='Control+Alt+Space';
       if(saved.preferences?.conversationVersion!==2) {preferences.screenUse=false;preferences.conversationVersion=2;}
       if(preferences.baseInstructions===LEGACY_BASE_INSTRUCTIONS) preferences.baseInstructions=BASE_INSTRUCTIONS; modes=saved.modes?.length?upgradeModes(saved.modes):modes;modeId=saved.modeId||'general';
       delete preferences.shortcuts.transcribeScreen; // replaced by the transcribeMode toggle
       if(IS_WINDOWS) preferences.speechToText='codex';
+      // Send and queue-screenshot moved to Ctrl+Alt+K and Ctrl+Alt+J; saved earlier defaults follow them.
+      if(preferences.shortcuts.assist==='Control+Alt+Return') preferences.shortcuts.assist='Control+Alt+K';
+      if(preferences.shortcuts.screenshot==="Control+Alt+'") preferences.shortcuts.screenshot='Control+Alt+J';
       for(const direction of ['Up','Down','Left','Right']) if(!IS_WINDOWS) {
         if(preferences.shortcuts['move'+direction]==='Control+Alt+'+direction) preferences.shortcuts['move'+direction]='Command+'+direction;
       }
@@ -684,7 +699,7 @@ else {
     audioStatus = idleAudioStatus();
     bindEvents();
     compact = active().messages.length === 0;
-    win = new BrowserWindow({ show:false, ...(process.platform==='darwin'?{type:'panel'}:{}), acceptFirstMouse:true, fullscreenable:false, hiddenInMissionControl:preferences.contentProtection, skipTaskbar:IS_WINDOWS || preferences.contentProtection, width: panelSize().width, height: compact ? 104 : panelSize().height, minWidth: PANEL_MIN.width, maxWidth: PANEL_MAX_WIDTH, minHeight: 104, title: 'Local Companion', backgroundColor: '#00000000', transparent: true, frame: false, roundedCorners: true, hasShadow: false, alwaysOnTop: true, webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true } });
+    win = new BrowserWindow({ show:false, ...(process.platform==='darwin'?{type:'panel'}:{}), acceptFirstMouse:true, fullscreenable:false, hiddenInMissionControl:preferences.contentProtection, skipTaskbar:IS_WINDOWS || preferences.contentProtection, width: panelSize().width, height: compact ? 104 : panelSize().height, minWidth: PANEL_MIN.width, maxWidth: PANEL_MAX_WIDTH, minHeight: 104, title: 'Local Companion', backgroundColor: '#00000000', transparent: true, frame: false, roundedCorners: true, hasShadow: false, alwaysOnTop: true, webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false } });
     movement=new WindowMovement({helper:captureBinary,move,canMove:()=>!quitting && !win.isDestroyed() && win.isVisible(),onError:report});
     win.on('hide',()=>movement.stop());win.on('closed',()=>movement.stop());
     // Closing the panel (Alt+F4) only hides it, like the Dashboard; the app keeps running in the notification area.

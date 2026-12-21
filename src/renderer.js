@@ -4,6 +4,33 @@ document.addEventListener('input',event=>{if(event.target.id==='question')saveDr
 let state, currentView = 'chat', messagesKey = '', transcriptKey = '';
 let displayedSession, latestTurnKey = '', pendingTurnAnchor = false;
 const escape = s => String(s || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// Code blocks are coloured with highlight.js: the fence's language when it names one, else a guess among common interview languages.
+const CODE_LANGUAGES = ['cpp','c','python','java','javascript','typescript','csharp','go','kotlin','swift','rust','sql','bash'];
+function highlightCode(code, lang) {
+  if (typeof hljs === 'undefined') return null;
+  const language = (lang || '').trim().split(/\s/)[0].toLowerCase();
+  try { return language && hljs.getLanguage(language) ? hljs.highlight(code, { language, ignoreIllegals: true }).value : hljs.highlightAuto(code, CODE_LANGUAGES).value; }
+  catch { return null; }
+}
+// Splits highlighted HTML into one span per source line, closing and reopening colour spans
+// that cross a line break, so each line can wrap under its own indentation.
+function codeLines(html, text) {
+  const lines = [], open = []; let line = '';
+  for (const [token] of html.matchAll(/<span[^>]*>|<\/span>|\n|[^<\n]+/g)) {
+    if (token === '\n') { lines.push(line + '</span>'.repeat(open.length)); line = open.join(''); }
+    else { if (token.startsWith('<span')) open.push(token); else if (token === '</span>') open.pop(); line += token; }
+  }
+  lines.push(line);
+  const source = text.split('\n');
+  return lines.map((content, i) => {
+    const indent = Math.min(32, (source[i] || '').match(/^[ \t]*/)[0].replace(/\t/g, '    ').length);
+    return `<span class="code-line indent-${indent}">${content || ' '}</span>`;
+  }).join('');
+}
+if (typeof marked !== 'undefined' && typeof marked.use === 'function') marked.use({ renderer: { code({ text, lang }) {
+  const coloured = highlightCode(text, lang);
+  return coloured === null ? false : `<pre><code class="hljs">${codeLines(coloured, text)}</code></pre>\n`;
+} } });
 const markdown = text => DOMPurify.sanitize(marked.parse(text || ''), { FORBID_TAGS: ['img', 'iframe', 'style', 'form', 'input'] });
 async function act(name, value) { return window.companion.action(name, value); }
 function showView(name) { $('view-nav').hidden=name==='chat';$('view-title').textContent=({transcript:'Transcript',notes:'Notes'})[name]||''; if(currentView!==name) $('content').scrollTop=0; currentView = name; act('view',name); for (const el of document.querySelectorAll('.view')) el.hidden = el.id !== name; for (const el of document.querySelectorAll('[data-view]')) el.classList.toggle('selected', el.dataset.view === name); hideScreenPreview(); renderTuck(); if(name==='chat')followLatestMessage(); else updateMessageScroll(); }
@@ -52,7 +79,6 @@ function render(s) {
   $('transcript-count').textContent = s.session.transcript.length || '';
   renderMessages(s);
   maybeGlow(s);
-  renderEarlier();
   if (expanding) followLatestMessage();
   updateMessageScroll();
   const tk = JSON.stringify(s.session.transcript);
@@ -149,7 +175,7 @@ function renderMessages(s) {
     while(container.children.length > s.session.messages.length) container.lastElementChild.remove();
     markLatestTurn();
     const turn = `${s.session.id}:${s.session.messages.length}`;
-    if(turn !== latestTurnKey) { latestTurnKey = turn; showEarlier = false; renderEarlier(); followLatestMessage(); }
+    if(turn !== latestTurnKey) { latestTurnKey = turn; followLatestMessage(); }
     else layoutLatestTurn();
     messagesKey = key;
   }
@@ -290,8 +316,7 @@ function maybeGlow(s) {
     clearTimeout(glowTimer); glowTimer = setTimeout(() => document.body.classList.remove('answer-arrived'), 1400);
   }
 }
-// Focus view shows only the latest turn; earlier messages stay one click away.
-let showEarlier = false;
+// The latest question and answer are marked so focus view can caption the question and the panel can anchor the turn.
 function markLatestTurn() {
   const container = $('messages'), last = container.lastElementChild;
   for (const element of container.children) element.classList.remove('latest-turn');
@@ -299,15 +324,6 @@ function markLatestTurn() {
   last.classList.add('latest-turn');
   if (last.classList.contains('assistant') && last.previousElementSibling?.classList.contains('user')) last.previousElementSibling.classList.add('latest-turn');
 }
-function renderEarlier() {
-  const button = $('show-earlier'), focus = document.body.classList.contains('focus');
-  const earlier = Math.max(0, $('messages').children.length - $('messages').querySelectorAll('.latest-turn').length);
-  button.hidden = !focus || !earlier;
-  button.textContent = showEarlier ? 'Hide earlier messages' : `Show earlier messages (${Math.ceil(earlier / 2)})`;
-  document.body.classList.toggle('show-earlier', showEarlier);
-  document.body.classList.toggle('has-earlier', focus && earlier > 0);
-}
-$('show-earlier').onclick = () => { showEarlier = !showEarlier; renderEarlier(); followLatestMessage(); };
 // Paging: each step keeps a little overlap so the reader never loses their place.
 const PAGE_OVERLAP = 72;
 const pageStep = () => Math.max(120, $('content').clientHeight - PAGE_OVERLAP);

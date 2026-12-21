@@ -78,11 +78,8 @@ test('reading preferences set text size, background and focus view', () => {
   assert.equal(document.body.style.getPropertyValue('--panel-alpha'), '0.9');
   const latest = [...document.querySelectorAll('#messages .latest-turn')].map(m => m.textContent);
   assert.equal(latest.length, 2); assert.match(latest[0], /Q2/);
-  const earlier = document.getElementById('show-earlier');
-  assert.equal(earlier.hidden, false); assert.equal(earlier.textContent, 'Show earlier messages (1)');
-  earlier.onclick(); assert.ok(document.body.classList.contains('show-earlier'));
-  fixture.preferences.focusView = false; render(fixture);
-  assert.equal(document.getElementById('show-earlier').hidden, true);
+  // Earlier messages stay on screen in focus view.
+  assert.equal(document.querySelectorAll('#messages .message').length, 4);
 });
 
 test('page shortcuts move by a screen with overlap, and the indicator counts pages of the latest answer', () => {
@@ -193,4 +190,26 @@ test('screenshot links share one row under the question', () => {
   render(fixture);
   const row = document.querySelector('.viewed-screens');
   assert.ok(row); assert.deepEqual([...row.querySelectorAll('.viewed-screen')].map(b => b.textContent), ['Image 1', 'Image 2']);
+});
+
+test('code blocks are coloured, with comments kept as their own bright tokens', () => {
+  const { marked } = require('marked');
+  const hljs = require('@highlightjs/cdn-assets/highlight.min.js');
+  const { context } = load({ marked, hljs });
+  const html = vm.runInContext('markdown(fixture)', Object.assign(context, { fixture: '```cpp\n// I cast to int because size() is unsigned\nint n = static_cast<int>(nums.size());\n```\n\n```\nfor i in range(3):\n    print("x")\n```' }));
+  assert.match(html, /<span class="hljs-comment">\/\/ I cast to int because size\(\) is unsigned<\/span>/);
+  assert.match(html, /<span class="hljs-type">int<\/span>/);
+  assert.match(html, /<span class="hljs-keyword">for<\/span>/, 'unlabelled fences are still coloured');
+  assert.match(html, /<span class="hljs-string">&quot;x&quot;<\/span>/);
+});
+
+test('code lines wrap under their own indentation, even inside multi-line comments', () => {
+  const { marked } = require('marked');
+  const hljs = require('@highlightjs/cdn-assets/highlight.min.js');
+  const { context } = load({ marked, hljs });
+  const html = vm.runInContext('markdown(fixture)', Object.assign(context, { fixture: '```cpp\nint f() {\n    /* a long\n       comment */\n    return 1;\n}\n```' }));
+  const lines = html.match(/<span class="code-line indent-\d+">/g);
+  assert.deepEqual(lines.map(l => +l.match(/indent-(\d+)/)[1]), [0, 4, 7, 4, 0]);
+  assert.match(html, /indent-4">    <span class="hljs-comment">\/\* a long<\/span><\/span>/, 'a comment span is closed at the line end');
+  assert.match(html, /indent-7"><span class="hljs-comment">       comment \*\/<\/span>/, 'and reopened on the next line');
 });

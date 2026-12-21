@@ -96,7 +96,7 @@
       <label class="row"><span>Background</span><span class="range"><input type="range" id="panel-opacity" min="50" max="100" step="1" aria-label="Background opacity"><output id="panel-opacity-value"></output></span></label>
       <p class="hint">A more solid background is easier to read over busy windows.</p>
       <label class="row"><span>Focus on the latest answer</span><input type="checkbox" id="focus-view"></label>
-      <p class="hint">Shows only the newest question and answer. Earlier messages are one click away. Also under ··· → Reading in the companion.</p>
+      <p class="hint">Shows the newest question as a one-line caption above its answer and starts each new answer at the top. Earlier messages stay above it. Also under ··· → Reading in the companion.</p>
       <label class="row"><span>Hide controls while reading</span><input type="checkbox" id="tuck-controls"></label>
       <p class="hint">The message bar and toolbar tuck away while an answer is on screen, so more of it fits. Point at the panel or start typing a question to bring them back.</p>
     </div>
@@ -113,7 +113,7 @@
       <p id="permission-status" class="hint"></p>
       <div class="actions"><button id="permissions" class="secondary">Screen recording…</button><button id="microphone-permission" class="secondary">Microphone…</button></div>
     </div>
-    <details class="card"><summary>Keyboard shortcuts</summary><p class="hint">Global shortcuts work while another app is focused. Use Electron accelerator names, such as Control+Alt+Return.</p><div id="shortcut-fields"></div><div class="actions"><button id="save-shortcuts" class="secondary">Save shortcuts</button></div></details>
+    <details class="card"><summary>Keyboard shortcuts</summary><p class="hint">Global shortcuts work while another app is focused. Use Electron accelerator names, such as Control+Alt+K.</p><div id="shortcut-fields"></div><div class="actions"><button id="save-shortcuts" class="secondary">Save shortcuts</button></div></details>
     <details class="card"><summary>Advanced: base assistant instructions</summary><textarea id="base-instructions" class="editor tall" aria-label="Base assistant instructions"></textarea><div class="actions"><button id="save-base" class="secondary">Save instructions</button></div></details>
   </section>
 </main>

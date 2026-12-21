@@ -30,10 +30,10 @@ test('failed send retains queued images and unconsumed transcript, retry preserv
  h.codex.ask=async r=>h.calls.push(r);await h.run("action('retry')");
  assert.deepEqual(h.calls[1].images,h.calls[0].images);assert.equal(h.calls[1].text,h.calls[0].text);assert.equal(h.run('active().attachments.length'),0);
 });
-test('new chat keeps mode and clears model context; drafts belong to each chat',async()=>{
+test('new chat keeps mode, clears model context and carries queued screenshots into the new chat',async()=>{
  const h=harness();h.run("modeId='lecture';active().threadId='old'");await h.run("action('screen')");const old=h.run('activeId');await h.run("action('new')");
- assert.equal(h.run('modeId'),'lecture');assert.equal(h.run('active().threadId'),null);assert.equal(h.run('active().attachments.length'),0);
- await h.run(`action('session',${JSON.stringify(old)})`);assert.equal(h.run('active().attachments.length'),1);
+ assert.equal(h.run('modeId'),'lecture');assert.equal(h.run('active().threadId'),null);assert.equal(h.run('active().attachments.length'),1);
+ await h.run(`action('session',${JSON.stringify(old)})`);assert.equal(h.run('active().attachments.length'),0);
 });
 test('transport sends image-only turns, updates mode on same thread and avoids repeating instructions',async()=>{
  const client=new CodexClient('/tmp');const calls=[];
