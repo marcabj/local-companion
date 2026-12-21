@@ -6,7 +6,7 @@ let displayedSession, latestTurnKey = '', pendingTurnAnchor = false;
 const escape = s => String(s || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const markdown = text => DOMPurify.sanitize(marked.parse(text || ''), { FORBID_TAGS: ['img', 'iframe', 'style', 'form', 'input'] });
 async function act(name, value) { return window.companion.action(name, value); }
-function showView(name) { $('view-nav').hidden=name==='chat';$('view-title').textContent=({transcript:'Transcript',notes:'Notes'})[name]||''; if(currentView!==name) $('content').scrollTop=0; currentView = name; act('view',name); for (const el of document.querySelectorAll('.view')) el.hidden = el.id !== name; for (const el of document.querySelectorAll('[data-view]')) el.classList.toggle('selected', el.dataset.view === name); hideScreenPreview(); if(name==='chat')followLatestMessage(); else updateMessageScroll(); }
+function showView(name) { $('view-nav').hidden=name==='chat';$('view-title').textContent=({transcript:'Transcript',notes:'Notes'})[name]||''; if(currentView!==name) $('content').scrollTop=0; currentView = name; act('view',name); for (const el of document.querySelectorAll('.view')) el.hidden = el.id !== name; for (const el of document.querySelectorAll('[data-view]')) el.classList.toggle('selected', el.dataset.view === name); hideScreenPreview(); renderTuck(); if(name==='chat')followLatestMessage(); else updateMessageScroll(); }
 function renderPrivacyToggle(enabled) {
   const button = $('privacy-toggle');
   const label = enabled ? 'Privacy mode on · Click to disable' : 'Privacy mode off · Click to enable';
@@ -48,6 +48,7 @@ function render(s) {
   updateCaptureStatus();
   renderAttachments(s.attachments || []);
   renderLive(s);
+  renderTuck();
   $('transcript-count').textContent = s.session.transcript.length || '';
   renderMessages(s);
   maybeGlow(s);
@@ -114,7 +115,7 @@ function assistantMarkup(m, i, messages) {
   const text = m.text ? markdown(m.text) : working ? '<span class="loading-dot" role="status" aria-label="Loading"></span>' : m.state === 'failed' || m.state === 'interrupted' ? '' : '<p>Nothing to add right now.</p>';
   const error = m.state === 'failed' || m.state === 'interrupted' ? `<div class="message-state">${escape(m.error || 'Answer stopped')}</div>` : '';
   const controls = !working ? `<div class="response-actions">${m.text?.trim() ? `<button class="response-copy" data-copy="${i}" title="Copy response" aria-label="Copy response">${copyIcon}</button>` : ''}${i === messages.length - 1 ? '<details class="response-more"><summary aria-label="Response actions" title="Response actions">···</summary><button data-retry="true">Retry answer</button></details>' : ''}${m.provider?`<span class="response-provider" title="${escape(m.model)}">${m.provider==='claude'?'Claude':'Codex'}</span>`:''}</div>` : '';
-  return `${screen}<div class="markdown">${text}</div>${error}${controls}`;
+  return `${screen ? `<div class="viewed-screens">${screen}</div>` : ''}<div class="markdown">${text}</div>${error}${controls}`;
 }
 function renderMessages(s) {
   const key = JSON.stringify([s.session.id,s.session.messages,s.preferences?.showRequestDetails]);
@@ -310,7 +311,26 @@ $('show-earlier').onclick = () => { showEarlier = !showEarlier; renderEarlier();
 // Paging: each step keeps a little overlap so the reader never loses their place.
 const PAGE_OVERLAP = 72;
 const pageStep = () => Math.max(120, $('content').clientHeight - PAGE_OVERLAP);
-function page(direction) { $('content').scrollBy({ top: direction * pageStep(), behavior: 'smooth' }); }
+// Paging forward never splits a code block that starts on the current page: the next page
+// starts at the code (with its heading) so the whole block reads from the top.
+function codeBlocks() {
+  return [...$('messages').querySelectorAll('pre')].filter(pre => pre.getBoundingClientRect().height > 0);
+}
+function pageTarget(direction) {
+  const content = $('content'), top = content.scrollTop, view = content.clientHeight;
+  let target = top + direction * pageStep();
+  if (direction > 0) {
+    const origin = content.getBoundingClientRect().top;
+    for (const pre of codeBlocks()) {
+      const heading = /^H[1-6]$/.test(pre.previousElementSibling?.tagName || '') ? pre.previousElementSibling : null;
+      const start = top + (heading || pre).getBoundingClientRect().top - origin;
+      const end = top + pre.getBoundingClientRect().bottom - origin;
+      if (start > top + view * .25 && start < target && end > top + view) { target = start - 8; break; }
+    }
+  }
+  return Math.max(0, Math.min(target, content.scrollHeight - view));
+}
+function page(direction) { $('content').scrollTo({ top: pageTarget(direction), behavior: 'smooth' }); }
 function latestTurnStart() {
   const first = $('messages').querySelector('.latest-turn');
   if (!first) return null;
@@ -327,6 +347,33 @@ function updatePageIndicator() {
   const current = Math.min(total, 1 + Math.max(0, Math.round((content.scrollTop - Math.max(0, start)) / step)));
   indicator.textContent = `${current}/${total}`; indicator.hidden = false;
 }
+// Answer room: while an answer is on screen the input bar and toolbar tuck away, giving the
+// answer the whole panel. They slide back over it while the pointer is on the panel, and stay
+// while a question is being written or screenshots are queued.
+let pointerIn = false, tuckTimer = null;
+function composing() {
+  const question = $('question');
+  return document.activeElement === question || !!question?.value?.trim() || !$('attachment').hidden;
+}
+function renderTuck() {
+  const s = state || {};
+  const allowed = s.preferences?.tuckControls !== false && !s.compact && currentView === 'chat' && (s.session?.messages?.length || 0) > 0;
+  const tucked = allowed && !composing();
+  document.body.classList.toggle('tucked', tucked);
+  document.body.classList.toggle('controls-in', tucked && pointerIn);
+}
+function pointerArrived() { clearTimeout(tuckTimer); tuckTimer = null; if (!pointerIn) { pointerIn = true; renderTuck(); } }
+// The page gets no pointer events over drag areas, so leaving is confirmed with the main process.
+async function confirmPointerLeft() {
+  tuckTimer = null;
+  const reply = await act('pointer-inside').catch(() => null);
+  if (tuckTimer) return;
+  if (reply?.value === true || reply === true) { tuckTimer = setTimeout(confirmPointerLeft, 600); return; }
+  pointerIn = false; renderTuck();
+}
+document.addEventListener('mouseover', pointerArrived);
+document.documentElement.addEventListener?.('mouseleave', () => { clearTimeout(tuckTimer); tuckTimer = setTimeout(confirmPointerLeft, 450); });
+for (const type of ['focusin', 'focusout', 'input']) document.addEventListener(type, () => renderTuck());
 // Live words: the last few words heard, newest at the right edge. Words already sent are dimmed.
 let livePartials = {};
 function liveWords(s) {
