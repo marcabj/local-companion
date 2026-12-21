@@ -13,16 +13,20 @@ const { BASE_INSTRUCTIONS, LEGACY_BASE_INSTRUCTIONS, TRANSCRIBE_INSTRUCTIONS, AC
 const { WindowPrivacy } = require('./privacy.cjs');
 const { InputDiagnostics } = require('./input-diagnostics.cjs');
 const { WindowMovement, heldChord } = require('./window-movement.cjs');
+const { onPath } = require('./cli-path.cjs');
 const runFile = promisify(execFile);
+// Windows has no local Parakeet: speech to text is always Codex dictation there.
+const IS_WINDOWS = process.platform === 'win32';
 
 // Keep shortcut positions stable across keyboard layouts (quote = CSA è, backslash = CSA à).
 app.commandLine.appendSwitch('disable-features', 'LayoutAwareGlobalHotkeys');
 app.setName('Local Companion');
+if (IS_WINDOWS) app.setAppUserModelId('local.marc.companion');
 app.setPath('userData', process.env.COMPANION_DATA_DIR || path.join(app.getPath('appData'), 'Local Companion'));
 const root = path.join(__dirname, '..');
 const project = app.isPackaged ? require('../runtime.json').project : root;
 const dataDir = process.env.COMPANION_DATA_DIR || app.getPath('userData');
-const captureBinary = app.isPackaged ? path.join(process.resourcesPath, 'CompanionCapture') : path.join(root, '.build/CompanionCapture');
+const captureBinary = app.isPackaged ? path.join(process.resourcesPath, 'CompanionCapture' + (IS_WINDOWS ? '.exe' : '')) : path.join(root, '.build/CompanionCapture' + (IS_WINDOWS ? '.exe' : ''));
 let win, dashboard, codex, audio, connecting, activeId, audioSessionId, privacy, tray, inputDiagnostics, movement;
 let sessions = [];
 let models = [];
@@ -39,8 +43,8 @@ let audioStatus = 'Local Parakeet';
 const idleAudioStatus = (p = preferences) => p.speechToText==='codex' ? 'Codex dictation' : 'Local Parakeet';
 let saveTimer, renderTimer, transcription = null;
 let compact = true, quitting = false, requesting = false, captureStartedAt = null;
-const DEFAULT_SHORTCUTS = {focus:'Control+Alt+P',assist:'Control+Alt+Return', visibility:'Control+Alt+Space', listen:'Control+Alt+L', screenshot:"Control+Alt+'",screenTranscript:'Control+Alt+\\', transcribeMode:'Control+Alt+T', new:'Control+Alt+N', moveUp:'Command+Up',moveDown:'Command+Down',moveLeft:'Command+Left',moveRight:'Command+Right',scrollUp:'Control+Alt+Shift+Up',scrollDown:'Control+Alt+Shift+Down'};
-let preferences = {conversationVersion:2,speechToText:'parakeet',screenUse:false,transcribeMode:false,smart:false,language:'Auto',autoNotes:true,contentProtection:false,noFocusWhenPrivate:false,textSize:'medium',panelOpacity:.68,focusView:true,livePreview:true,panelSize:{width:690,height:500},baseInstructions:BASE_INSTRUCTIONS,shortcuts:{...DEFAULT_SHORTCUTS}};
+const DEFAULT_SHORTCUTS = {focus:'Control+Alt+P',assist:'Control+Alt+Return', visibility:IS_WINDOWS?'Control+Alt+H':'Control+Alt+Space', listen:'Control+Alt+L', screenshot:"Control+Alt+'",screenTranscript:'Control+Alt+\\', transcribeMode:'Control+Alt+T', new:'Control+Alt+N', ...Object.fromEntries(['Up','Down','Left','Right'].map(d=>['move'+d,(IS_WINDOWS?'Control+':'Command+')+d])),scrollUp:'Control+Alt+Shift+Up',scrollDown:'Control+Alt+Shift+Down'};
+let preferences = {conversationVersion:2,speechToText:IS_WINDOWS?'codex':'parakeet',screenUse:false,transcribeMode:false,smart:false,language:'Auto',autoNotes:true,contentProtection:false,noFocusWhenPrivate:false,textSize:'medium',panelOpacity:.68,focusView:true,livePreview:true,panelSize:{width:690,height:500},baseInstructions:BASE_INSTRUCTIONS,shortcuts:{...DEFAULT_SHORTCUTS}};
 // Reading preferences can change while an answer is streaming.
 const DISPLAY_PREFERENCES = ['textSize','panelOpacity','focusView'];
 let modes = defaultModes(), modeId = 'general';
@@ -55,7 +59,7 @@ const active = () => sessions.find(s => s.id === activeId);
 const isFreshChat = () => { const s=active();return s && !s.messages.length && !s.transcript.length && !s.threadId && !s.notes; };
 function newSession() { const s = { id: randomUUID(), title: 'New conversation', createdAt: Date.now(), messages: [], transcript: [], threadId: null, conversationVersion:2, attachments:[], sentTranscriptKeys:[], modeId, notes:'', listenedMs:0 }; sessions.unshift(s); activeId = s.id; return s; }
 function snapshot() {
-  return { selectedProvider, providers:PROVIDERS, contextItems:contextItems.map(({text,...item})=>item), contextChars:contextChars(enabledContext()), contextLimit:CONTEXT_LIMIT, builtinModeIds:BUILTIN_MODE_IDS, connecting:!!connecting, privacyStatus:privacy?.state(), preferences, modes, modeId, requesting, capturing, captureStartedAt, permissions:{microphone:systemPreferences.getMediaAccessStatus('microphone'),screen:systemPreferences.getMediaAccessStatus('screen')}, compact, status, connected, busy, transcribing:!!transcription, audioBusy, listening, audioStatus, pendingAudio: audio?.pending.size || 0, problem, selectedModel, selectedEffort, selectedServiceTier, models, microphone, audioPid, attachments: (active()?.attachments || []).map(({id,preview,name})=>({id,preview,name})), session: active(), sessions: sessions.map(({ id, title, createdAt, notes, transcript, messages }) => ({ id, title, createdAt, hasNotes:!!notes, searchText:[title,notes,...transcript.map(t=>t.text),...messages.map(m=>m.text)].join(' ').toLowerCase() })) };
+  return { platform:process.platform, selectedProvider, providers:PROVIDERS, contextItems:contextItems.map(({text,...item})=>item), contextChars:contextChars(enabledContext()), contextLimit:CONTEXT_LIMIT, builtinModeIds:BUILTIN_MODE_IDS, connecting:!!connecting, privacyStatus:privacy?.state(), preferences, modes, modeId, requesting, capturing, captureStartedAt, permissions:{microphone:systemPreferences.getMediaAccessStatus('microphone'),screen:systemPreferences.getMediaAccessStatus('screen')}, compact, status, connected, busy, transcribing:!!transcription, audioBusy, listening, audioStatus, pendingAudio: audio?.pending.size || 0, problem, selectedModel, selectedEffort, selectedServiceTier, models, microphone, audioPid, attachments: (active()?.attachments || []).map(({id,preview,name})=>({id,preview,name})), session: active(), sessions: sessions.map(({ id, title, createdAt, notes, transcript, messages }) => ({ id, title, createdAt, hasNotes:!!notes, searchText:[title,notes,...transcript.map(t=>t.text),...messages.map(m=>m.text)].join(' ').toLowerCase() })) };
 }
 function update() {
   if (renderTimer) return;
@@ -72,13 +76,13 @@ function writeState() {
   writeChain = writeChain.then(async () => { const tmp = path.join(dataDir, 'history.tmp'); await fs.writeFile(tmp, content, { mode: 0o600 }); await fs.rename(tmp, path.join(dataDir, 'history.json')); }).catch(e => report(`Could not save history: ${e.message}`));
   return writeChain;
 }
-function report(text) { problem = /TCC|declined.*capture/i.test(text) ? 'Enable Local Companion in System Settings → Privacy & Security → Screen & System Audio Recording, then reopen the app.' : text; if (win && compact) setCompact(true); update(); }
+function report(text) { problem = !IS_WINDOWS && /TCC|declined.*capture/i.test(text) ? 'Enable Local Companion in System Settings → Privacy & Security → Screen & System Audio Recording, then reopen the app.' : text; if (win && compact) setCompact(true); update(); }
 function showWindow(options) {hideDashboard();if(privacy)privacy.show(options);else {win.show();if(options?.focus!==false)win.focus();}}
 function toggleWindow() {if(!win.isVisible())hideDashboard();if(privacy)privacy.toggle();else showWindow();}
 function applyPrivacy() {privacy?.apply(preferences);if(dashboard && !dashboard.isDestroyed()) {dashboard.setContentProtection(!!preferences.contentProtection);if(process.platform==='darwin')dashboard.setHiddenInMissionControl(!!preferences.contentProtection);}}
 // The Dashboard is where you set up the companion; it and the floating panel are never shown together.
 function createDashboard() {
-  const window = new BrowserWindow({ show:false, width:920, height:670, minWidth:760, minHeight:560, title:'Local Companion', titleBarStyle:'hiddenInset', trafficLightPosition:{x:16,y:14}, backgroundColor:'#090C0D', fullscreenable:false, webPreferences:{ preload:path.join(__dirname,'preload.cjs'), contextIsolation:true, nodeIntegration:false, sandbox:true } });
+  const window = new BrowserWindow({ show:false, width:920, height:670, minWidth:760, minHeight:560, title:'Local Companion', ...(IS_WINDOWS?{autoHideMenuBar:true}:{titleBarStyle:'hiddenInset', trafficLightPosition:{x:16,y:14}}), backgroundColor:'#090C0D', fullscreenable:false, webPreferences:{ preload:path.join(__dirname,'preload.cjs'), contextIsolation:true, nodeIntegration:false, sandbox:true } });
   window.on('close', event => { if (quitting) return; event.preventDefault(); void action('start').catch(e => report(e.message)); });
   window.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:\/\//.test(url)) void shell.openExternal(url); return { action: 'deny' }; });
   window.webContents.on('will-navigate', (event, url) => { if (url !== window.webContents.getURL()) event.preventDefault(); });
@@ -93,8 +97,13 @@ function openDashboard(page) {
 }
 function hideDashboard() { if (dashboard && !dashboard.isDestroyed() && dashboard.isVisible()) dashboard.hide(); }
 const dialogParent = () => dashboard && !dashboard.isDestroyed() && dashboard.isVisible() ? dashboard : win;
+function documentPython() {
+  if (!IS_WINDOWS) return path.join(project,'.venv/bin/python');
+  const venv=path.join(project,'.venv/Scripts/python.exe');
+  return require('node:fs').existsSync(venv) ? venv : onPath('python') || onPath('py') || 'python';
+}
 async function extractDocument(file) {
-  const output=await runFile(path.join(project,'.venv/bin/python'),[path.join(root,'scripts/extract_document.py'),file],{timeout:30000,maxBuffer:2000000});
+  const output=await runFile(documentPython(),[path.join(root,'scripts/extract_document.py'),file],{timeout:30000,maxBuffer:2000000});
   return JSON.parse(output.stdout);
 }
 // Files stay linked to their path; edited files are re-read when the companion starts.
@@ -118,6 +127,19 @@ function contextSummary() {
   if (modeId === 'plain') return 'Plain: no instructions or context';
   const names = enabledContext().map(c => c.name);
   return names.length ? `Context: ${names.join(', ')}`.slice(0, 80) : 'No context selected';
+}
+// macOS tints the black template icon itself; the Windows notification area needs a light icon.
+function trayIcon() {
+  const image=nativeImage.createFromPath(path.join(__dirname,'trayTemplate.png'));
+  if(!IS_WINDOWS || image.isEmpty()) return image;
+  const white=nativeImage.createEmpty();
+  for(const scaleFactor of [1,2]) {
+    const pixels=Buffer.from(image.toBitmap({scaleFactor})), size=image.getSize(scaleFactor);
+    if(!pixels.length || pixels.length!==size.width*size.height*4) continue;
+    for(let i=0;i<pixels.length;i+=4) {pixels[i]=pixels[i+1]=pixels[i+2]=pixels[i+3];} // premultiplied white
+    white.addRepresentation({scaleFactor,width:size.width,height:size.height,buffer:nativeImage.createFromBitmap(pixels,size).toPNG()});
+  }
+  return white.isEmpty()?image:white;
 }
 function updateTray() {
   if(!tray)return;
@@ -158,7 +180,7 @@ async function connect() {
   if (connecting) return connecting;
   if (busy) throw new Error('Stop the current answer before reconnecting.');
   connecting = (async () => {
-    problem = ''; status = `Connecting to ${backendName()}…`; connected = false; connectionAuth='';models = []; update();
+    problem = ''; status = `Connecting to ${backendName()}…`; connected = false; connectionAuth='';models = []; refreshCompact();
     try {
       const result = await codex.connect(selectedProvider); models = result.models;
       if (!models.some(m => m.model === selectedModel)) selectedModel = models.find(m => m.isDefault)?.model || models[0]?.model;
@@ -183,7 +205,7 @@ async function captureScreen(forRequest = false) {
     await new Promise(r => setTimeout(r, 180));
     const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: Math.round(display.size.width * scale), height: Math.round(display.size.height * scale) } });
     const source = sources.find(s => s.display_id === String(display.id)) || sources[0];
-    if (!source || source.thumbnail.isEmpty()) throw new Error('Enable Local Companion under System Settings → Privacy & Security → Screen & System Audio Recording, then reopen the app.');
+    if (!source || source.thumbnail.isEmpty()) throw new Error(IS_WINDOWS ? 'Windows did not return a screenshot. Try again.' : 'Enable Local Companion under System Settings → Privacy & Security → Screen & System Audio Recording, then reopen the app.');
     await setAttachment(source.thumbnail.toPNG(), 'Screen');
   } finally {capturing=false;update();if (visible) showWindow({focus:focused}); }
 }
@@ -263,7 +285,8 @@ async function transcribeAndSend(request) {
 }
 function normalizeServiceTier(model,tier) {return model?.serviceTiers?.some(t=>t.id===tier)?tier:'default';}
 function smartEffort(model) { const available=model?.supportedReasoningEfforts?.map(e=>e.reasoningEffort)||[]; return available.includes('high')?'high':selectedEffort; }
-async function registerShortcuts(next) {
+// partial (startup): register what is available and report the rest, so one shortcut taken by another app does not disable them all.
+async function registerShortcuts(next, {partial=false}={}) {
   const handlers={
     focus:()=>action('type-question'),assist:()=>win.webContents.send('command','assist'),visibility:toggleWindow,
     listen:()=>action('listen'),screenshot:()=>win.webContents.send('command','screen'),screenTranscript:()=>win.webContents.send('command','screen-transcript'),transcribeMode:()=>action('preferences',{transcribeMode:!preferences.transcribeMode}),new:()=>action('new'),
@@ -273,13 +296,19 @@ async function registerShortcuts(next) {
   const values=Object.values(next).filter(Boolean);
   if (new Set(values.map(v=>v.toLowerCase())).size!==values.length) throw new Error('Each shortcut must be unique.');
   globalShortcut.unregisterAll();
-  if(movement)await movement.configure(next);
+  let movementError='';
+  if(movement) { try { await movement.configure(next); } catch(e) { if(!partial) throw e; movementError=e.message; } }
+  const unavailable=[];
   for(const [name,accelerator] of Object.entries(next)) {
     if(!accelerator || !handlers[name] || (movement && name.startsWith('move') && heldChord(accelerator))) continue;
     let registered=false;
     try { registered=globalShortcut.register(accelerator,()=>Promise.resolve().then(handlers[name]).catch(e=>report(e.message))); } catch {}
-    if(!registered) { globalShortcut.unregisterAll(); throw new Error(`Shortcut ${accelerator} is unavailable. Choose another combination.`); }
+    if(registered) continue;
+    if(!partial) { globalShortcut.unregisterAll(); throw new Error(`Shortcut ${accelerator} is unavailable. Choose another combination.`); }
+    unavailable.push(accelerator);
   }
+  if(movementError && !unavailable.length) throw new Error(movementError);
+  if(unavailable.length) throw new Error(`${unavailable.length===1?'Shortcut':'Shortcuts'} ${unavailable.join(', ')} ${unavailable.length===1?'is':'are'} used by another app. Choose another combination in Dashboard → Settings → Keyboard shortcuts.`);
 }
 function move(dx,dy) {const b=win.getBounds(),area=screen.getDisplayMatching(b).workArea;win.setPosition(Math.max(area.x,Math.min(area.x+area.width-b.width,b.x+dx)),Math.max(area.y,Math.min(area.y+area.height-b.height,b.y+dy)));}
 
@@ -308,8 +337,8 @@ function bindEvents() {
   audio.on('status', value => { audioStatus = value; update(); });
   audio.on('pending', refreshCompact);
   audio.on('listening', value => { if(value && !captureStartedAt) captureStartedAt=Date.now(); if(!value && captureStartedAt) {const s=active();s.listenedMs=(s.listenedMs||0)+Date.now()-captureStartedAt;captureStartedAt=null;save();} listening = value; audioBusy = false; audioStatus = value ? `Listening · ${audio.engineLabel()}` : idleAudioStatus(); refreshCompact(); });
-  audio.on('level', value => win?.webContents.send('level', value));
-  audio.on('partial', value => { if (value.sessionId === activeId) win?.webContents.send('partial', value); });
+  audio.on('level', value => { if (win && !win.isDestroyed()) win.webContents.send('level', value); });
+  audio.on('partial', value => { if (value.sessionId === activeId && win && !win.isDestroyed()) win.webContents.send('partial', value); });
   audio.on('problem', value => { audioBusy = false; report(value); });
   audio.on('transcript', item => {
     const s = sessions.find(s => s.id === item.sessionId);
@@ -380,6 +409,12 @@ async function action(name, payload) {
     }
     case 'claude-login': {
       const command=findClaude();
+      if(IS_WINDOWS) {
+        // A visible console window, like Terminal on macOS, so the sign-in can be finished there.
+        const { spawn } = require('node:child_process');
+        spawn(process.env.ComSpec || 'cmd.exe', ['/d','/c','start','"Sign in to Claude"','cmd.exe','/k',`""${command}" auth login"`], { detached:true, stdio:'ignore', windowsVerbatimArguments:true }).unref();
+        break;
+      }
       const quote=value=>"'"+value.replaceAll("'","'\\''")+"'";
       const script=path.join(dataDir,'claude-login.command');
       await fs.writeFile(script,`#!/bin/zsh\nexec ${quote(command)} auth login\n`,{mode:0o700});
@@ -447,7 +482,7 @@ async function action(name, payload) {
       if(['small','medium','large'].includes(payload.textSize)) next.textSize=payload.textSize;
       if(Number.isFinite(payload.panelOpacity)) next.panelOpacity=Math.round(Math.min(1,Math.max(.5,payload.panelOpacity))*100)/100;
       if(typeof payload.language==='string') next.language=payload.language.slice(0,60);
-      if(['parakeet','codex'].includes(payload.speechToText)) next.speechToText=payload.speechToText;
+      if(['parakeet','codex'].includes(payload.speechToText) && !(IS_WINDOWS && payload.speechToText==='parakeet')) next.speechToText=payload.speechToText;
       if(typeof payload.baseInstructions==='string') next.baseInstructions=payload.baseInstructions.trim() || BASE_INSTRUCTIONS;
       if(payload.shortcuts) {
         next.shortcuts={...DEFAULT_SHORTCUTS,...payload.shortcuts};
@@ -514,8 +549,8 @@ async function action(name, payload) {
     case 'remove-context': {contextItems=contextItems.filter(c=>c.id!==payload);save();update();break;}
     case 'rename-session': {if(typeof payload==='string'&&payload.trim())active().title=payload.trim().slice(0,120);save();update();break;}
     case 'save-notes': {active().notes=String(payload);active().notesAt=Date.now();save();update();break;}
-    case 'permissions': await shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture');break;
-    case 'microphone-permission': await shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone');break;
+    case 'permissions': await shell.openExternal(IS_WINDOWS?'ms-settings:privacy-microphone':'x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture');break;
+    case 'microphone-permission': await shell.openExternal(IS_WINDOWS?'ms-settings:privacy-microphone':'x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone');break;
     case 'stop': await codex.interrupt(); break;
     case 'screen': await captureScreen(); break;
     case 'remove-image': {
@@ -553,7 +588,9 @@ async function action(name, payload) {
           // The visible, bundled app owns the permission prompt. A command-line
           // child must not wait on its own invisible AVFoundation prompt.
           const permission = systemPreferences.getMediaAccessStatus('microphone');
-          if (permission !== 'granted') {
+          if (IS_WINDOWS) {
+            if (permission === 'denied') throw new Error('Allow microphone access in Windows Settings → Privacy & security → Microphone (including “Let desktop apps access your microphone”), then retry Listen.');
+          } else if (permission !== 'granted') {
             audioStatus = 'Waiting for microphone permission…'; update();
             if (permission !== 'not-determined' || !await systemPreferences.askForMediaAccess('microphone')) throw new Error('Allow Local Companion in System Settings → Privacy & Security → Microphone, then reopen the app.');
           }
@@ -604,7 +641,8 @@ else {
       if(saved.preferences?.conversationVersion!==2) {preferences.screenUse=false;preferences.conversationVersion=2;}
       if(preferences.baseInstructions===LEGACY_BASE_INSTRUCTIONS) preferences.baseInstructions=BASE_INSTRUCTIONS; modes=saved.modes?.length?upgradeModes(saved.modes):modes;modeId=saved.modeId||'general';
       delete preferences.shortcuts.transcribeScreen; // replaced by the transcribeMode toggle
-      for(const direction of ['Up','Down','Left','Right']) {
+      if(IS_WINDOWS) preferences.speechToText='codex';
+      for(const direction of ['Up','Down','Left','Right']) if(!IS_WINDOWS) {
         if(preferences.shortcuts['move'+direction]==='Control+Alt+'+direction) preferences.shortcuts['move'+direction]='Command+'+direction;
       }
       contextItems = Array.isArray(saved.contextItems) ? saved.contextItems : [];
@@ -628,13 +666,16 @@ else {
     if (!sessions.length) newSession(); else {activeId = sessions[0].id;modeId=active().modeId || modeId;}
     codex = new ProviderClient(path.join(dataDir, 'workspace'));
     audio = new AudioPipeline({ helper: captureBinary, python: path.join(project, '.venv/bin/python'), worker: path.join(root, 'scripts/transcribe.py'), directory: path.join(dataDir, 'audio-temp'),
-      dictation: new CodexDictation({ fetch: request => net.fetch(request) }), engine: preferences.speechToText, preview: () => preferences.livePreview !== false });
+      dictation: new CodexDictation({ fetch: request => net.fetch(request) }), engine: preferences.speechToText, preview: () => preferences.livePreview !== false,
+      localFallback: !IS_WINDOWS, excludePid: IS_WINDOWS ? process.pid : null });
     audioStatus = idleAudioStatus();
     bindEvents();
     compact = active().messages.length === 0;
-    win = new BrowserWindow({ show:false, ...(process.platform==='darwin'?{type:'panel'}:{}), acceptFirstMouse:true, fullscreenable:false, hiddenInMissionControl:preferences.contentProtection, skipTaskbar:preferences.contentProtection, width: panelSize().width, height: compact ? 104 : panelSize().height, minWidth: PANEL_MIN.width, maxWidth: PANEL_MAX_WIDTH, minHeight: 104, title: 'Local Companion', backgroundColor: '#00000000', transparent: true, frame: false, roundedCorners: true, hasShadow: false, alwaysOnTop: true, webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true } });
+    win = new BrowserWindow({ show:false, ...(process.platform==='darwin'?{type:'panel'}:{}), acceptFirstMouse:true, fullscreenable:false, hiddenInMissionControl:preferences.contentProtection, skipTaskbar:IS_WINDOWS || preferences.contentProtection, width: panelSize().width, height: compact ? 104 : panelSize().height, minWidth: PANEL_MIN.width, maxWidth: PANEL_MAX_WIDTH, minHeight: 104, title: 'Local Companion', backgroundColor: '#00000000', transparent: true, frame: false, roundedCorners: true, hasShadow: false, alwaysOnTop: true, webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true } });
     movement=new WindowMovement({helper:captureBinary,move,canMove:()=>!quitting && !win.isDestroyed() && win.isVisible(),onError:report});
     win.on('hide',()=>movement.stop());win.on('closed',()=>movement.stop());
+    // Closing the panel (Alt+F4) only hides it, like the Dashboard; the app keeps running in the notification area.
+    win.on('close',event=>{if(quitting)return;event.preventDefault();win.hide();});
     // Remember the expanded size however it was resized (corner handle or window edge).
     win.on('resized',()=>rememberPanelSize());
     inputDiagnostics=new InputDiagnostics({win,ipcMain,directory:path.join(dataDir,'diagnostics'),
@@ -646,15 +687,15 @@ else {
     win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:\/\//.test(url)) void shell.openExternal(url); return { action: 'deny' }; });
     win.webContents.on('will-navigate', (event, url) => { if (url !== win.webContents.getURL()) event.preventDefault(); });
     await win.loadFile(path.join(__dirname, 'index.html'));
-    Menu.setApplicationMenu(Menu.buildFromTemplate([{ label: 'Local Companion', submenu: [{ label: 'Dashboard…', accelerator: 'CmdOrCtrl+,', click: () => openDashboard() }, { label: 'Show / Hide', accelerator: 'Control+Alt+Space', click: toggleWindow }, { label: 'New conversation', accelerator: 'CmdOrCtrl+N', click: () => action('new').catch(e => report(e.message)) }, { type: 'separator' }, { role: 'quit' }] }, { role: 'editMenu' }, { role: 'windowMenu' }]));
-    tray = new Tray(nativeImage.createFromPath(path.join(__dirname,'trayTemplate.png')));
+    Menu.setApplicationMenu(Menu.buildFromTemplate([{ label: 'Local Companion', submenu: [{ label: 'Dashboard…', accelerator: 'CmdOrCtrl+,', click: () => openDashboard() }, { label: 'Show / Hide', accelerator: DEFAULT_SHORTCUTS.visibility, click: toggleWindow }, { label: 'New conversation', accelerator: 'CmdOrCtrl+N', click: () => action('new').catch(e => report(e.message)) }, { type: 'separator' }, { role: 'quit' }] }, { role: 'editMenu' }, { role: 'windowMenu' }]));
+    tray = new Tray(trayIcon());
     tray.setToolTip('Local Companion');updateTray();
     privacy = new WindowPrivacy({app,win,onError:report,onChange:update});
     dashboard = createDashboard(); await dashboard.loadFile(path.join(__dirname, 'dashboard.html'));
     applyPrivacy();
-    win.setAlwaysOnTop(true,'modal-panel');
+    win.setAlwaysOnTop(true,IS_WINDOWS?'screen-saver':'modal-panel');
     if (process.argv.includes('--ui-fixture')) showWindow(); else openDashboard();
-    try {await registerShortcuts(preferences.shortcuts);}catch(e){report(e.message);}
+    try {await registerShortcuts(preferences.shortcuts,{partial:true});}catch(e){report(e.message);}
     if (process.argv.includes('--ui-fixture')) {
       connected = true; status = 'Preview · sample conversation'; selectedModel = 'gpt-6.1-sol';
       models = [{ model: selectedModel, displayName: 'GPT-6.1 Sol', supportedReasoningEfforts: [{ reasoningEffort: 'low' }] }];

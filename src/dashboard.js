@@ -19,12 +19,31 @@ function showPage(name) {
   if (name === 'context') void act('reload-context');
   if (state) render(state);
 }
+// Name the device behind "System default" when the helper reports it (the Windows helper does).
+function systemMicrophoneLabel(microphones) {
+  const current = microphones.find(d => d.default);
+  return current ? `System default (${current.name})` : 'System default microphone';
+}
 async function loadSources() {
   const result = await act('sources');
-  if (result.ok) setOptions($('microphone'), [['', 'System default microphone'], ...result.value.microphones.map(d => [d.id, d.name])], state?.microphone || '');
+  if (result.ok) setOptions($('microphone'), [['', systemMicrophoneLabel(result.value.microphones)], ...result.value.microphones.map(d => [d.id, d.name])], state?.microphone || '');
 }
 
+// Windows has no local Parakeet, Dock or screen-recording permission; its wording differs too.
+let platformApplied = false;
+function applyPlatform(platform) {
+  if (platformApplied || !platform) return; platformApplied = true;
+  if (platform !== 'win32') return;
+  document.querySelector('.titlebar')?.remove(); // Windows draws its own title bar
+  $('speech-to-text').querySelector('option[value="parakeet"]')?.remove();
+  $('live-preview-row').hidden = true; $('live-preview-hint').hidden = true;
+  $('permissions').hidden = true;
+  $('dashboard-return-hint').textContent = 'The dashboard hides while the companion is open. Come back from ··· → Dashboard, the notification-area icon, or Ctrl+, .';
+  $('context-files-hint').textContent = 'PDF, Word, Markdown and text files are read on this PC. Files stay linked: edit the original and the companion picks up the change the next time you start it. Scanned PDFs need OCR first.';
+  $('privacy-hint').textContent = 'Asks Windows to exclude the companion from screen capture (Windows 10 2004 or later). Some capture tools can still record it.';
+}
 function render(s) {
+  applyPlatform(s.platform);
   state = s;
   const busy = s.busy || s.requesting;
   $('connection').textContent = s.status; $('connection-dot').classList.toggle('ready', s.connected);
@@ -84,8 +103,9 @@ function renderSettings(s, busy) {
   const p = s.preferences || {};
   const claude = s.selectedProvider === 'claude', provider = claude ? 'Claude' : 'Codex';
   $('provider').value = s.selectedProvider || 'codex'; $('provider').disabled = busy || s.connecting;
+  const win = s.platform === 'win32';
   $('provider-help').textContent = claude
-    ? 'Uses Claude Code on this Mac. Sign in, finish in Terminal, then reconnect. Switching providers shares this chat’s earlier messages and images with the selected provider.'
+    ? (win ? 'Uses Claude Code on this PC. Sign in, finish in the console window, then reconnect.' : 'Uses Claude Code on this Mac. Sign in, finish in Terminal, then reconnect.') + ' Switching providers shares this chat’s earlier messages and images with the selected provider.'
     : 'Uses your signed-in Codex CLI. Switching providers shares this chat’s earlier messages and images with the selected provider.';
   $('reconnect').textContent = `Reconnect ${provider}`; $('reconnect').disabled = busy || s.connecting;
   $('claude-setup').hidden = !claude; $('claude-login').hidden = !claude;
@@ -102,13 +122,15 @@ function renderSettings(s, busy) {
   if (document.activeElement !== $('panel-opacity')) $('panel-opacity').value = opacity;
   $('panel-opacity-value').textContent = `${opacity}%`;
   $('language').value = p.language || 'Auto'; $('language').disabled = busy;
-  $('speech-to-text').value = p.speechToText || 'parakeet'; $('speech-to-text').disabled = busy;
-  $('speech-to-text-help').textContent = p.speechToText === 'codex'
+  $('speech-to-text').value = win ? 'codex' : p.speechToText || 'parakeet'; $('speech-to-text').disabled = busy;
+  $('speech-to-text-help').textContent = win
+    ? 'Sends each speech segment to OpenAI using your Codex sign-in (run codex login once). This endpoint is undocumented and may stop working; a failed request loses only that speech and listening continues.'
+    : p.speechToText === 'codex'
     ? 'Sends each speech segment to OpenAI using your Codex sign-in. This endpoint is undocumented and may stop working; if a request fails, the rest of that Listen session uses local Parakeet.'
     : 'Audio is transcribed on this Mac and never leaves it.';
   const privacy = s.privacyStatus;
-  $('privacy-status').textContent = privacy ? `Capture exclusion requested: ${privacy.contentProtection ? 'yes' : 'no'} · Dock: ${privacy.dockVisible ? 'visible' : 'hidden'} · Keyboard: ${privacy.keyboardFocus ? 'enabled' : 'shortcuts only'}` : '';
-  $('permission-status').textContent = `Microphone: ${s.permissions?.microphone || 'unknown'} · Screen: ${s.permissions?.screen || 'unknown'}`;
+  $('privacy-status').textContent = privacy ? `Capture exclusion requested: ${privacy.contentProtection ? 'yes' : 'no'}${win ? '' : ` · Dock: ${privacy.dockVisible ? 'visible' : 'hidden'}`} · Keyboard: ${privacy.keyboardFocus ? 'enabled' : 'shortcuts only'}` : '';
+  $('permission-status').textContent = win ? `Microphone: ${s.permissions?.microphone || 'unknown'}` : `Microphone: ${s.permissions?.microphone || 'unknown'} · Screen: ${s.permissions?.screen || 'unknown'}`;
   const shortcuts = JSON.stringify(p.shortcuts || {});
   if ($('shortcut-fields').dataset.key !== shortcuts) {
     $('shortcut-fields').innerHTML = Object.entries(p.shortcuts || {}).map(([key, value]) => `<label class="row"><span>${escape(SHORTCUT_LABELS[key] || key)}</span><input data-shortcut="${escape(key)}" value="${escape(value)}"></label>`).join('');

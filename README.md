@@ -1,6 +1,6 @@
 # Local Companion
 
-A floating macOS assistant for screenshots, live audio transcripts and quick answers. Responses run through your signed-in Codex CLI or Claude Code CLI; NVIDIA Parakeet transcribes microphone and computer audio locally on Apple Silicon, or optionally Codex dictation online.
+A floating macOS and Windows assistant for screenshots, live audio transcripts and quick answers. Responses run through your signed-in Codex CLI or Claude Code CLI; NVIDIA Parakeet transcribes microphone and computer audio locally on Apple Silicon, or optionally Codex dictation online (the only option on [Windows](#windows)).
 
 This is a source release of a local prototype. It is inspired by Cluely's interaction design and is independent of Cluely. It includes original mode instructions and no extracted Cluely binaries or assets.
 
@@ -92,6 +92,28 @@ New chat / Command–N leaves an already fresh chat in place, preserving its dra
 - **Reading settings** (**… → Reading**, or **Dashboard → Settings → Reading**): text size Small/Medium/Large (14/17/20 px, default Medium), background opacity 50–100% (default 68%), and **Focus on latest answer** (default on), which shows only the newest question as a one-line caption above its answer; **Show earlier messages** brings back the rest. Prose lines are capped at about 66 characters. Reading settings can change while an answer streams.
 - **Paging:** the scroll shortcuts move one screen at a time with a small overlap, and a page counter (for example 2/3) appears when the latest answer runs past one screen.
 - **Resizable panel:** drag the bottom-right corner (or an edge) of the expanded panel; width 600–1400 points. The size is remembered and the compact widget keeps the same width.
+
+## Windows
+
+The same app runs on Windows 10 (version 2004 or later) and Windows 11, with these differences:
+
+- **Speech to text is Codex dictation only.** Parakeet runs through MLX, which needs Apple Silicon, so Windows sends each speech segment to Codex dictation with your Codex sign-in (`codex login` once). A failed request loses only that speech; listening continues. Show words as they’re spoken (a Parakeet feature) is hidden.
+- **Audio capture** is `native/windows/Capture.cs`, the counterpart of `Capture.swift`, using the same JSON-lines protocol. The microphone uses WASAPI shared-mode capture. Computer audio uses WASAPI process loopback: one chosen application, or everything except the companion's own processes. If process loopback is unavailable, it falls back to the default output device.
+- **Shortcuts:** move the panel with Control+Arrow (held to keep moving) and show/hide it with Control+Alt+H. The other shortcuts match macOS. If another app already holds a shortcut, the rest still register and the companion names the one to change.
+- **No taskbar button:** the floating panel never appears on the taskbar; open it with its shortcut or the notification-area icon. The Dashboard shows a taskbar button only while it is open.
+- **Privacy mode** asks Windows to exclude the panel from capture (`WDA_EXCLUDEFROMCAPTURE`). There is no Dock or screen-recording permission. The microphone follows Settings → Privacy & security → Microphone.
+- **CLIs:** Codex is found in its npm install (`%APPDATA%\npm`) or on `PATH`; Claude Code in `%USERPROFILE%\.local\bin` or on `PATH`. `COMPANION_CODEX` and `COMPANION_CLAUDE` override both.
+
+Requirements: Node.js 22.12 or later and the .NET Framework 4.8 C# compiler that ships with Windows. Context files (PDF/Word) are read with Python; for PDFs, install `pypdf` into `.venv` (`py -m venv .venv` then `.venv\Scripts\pip install pypdf`) or into the Python on `PATH`.
+
+```powershell
+npm install
+node scripts/build-windows.cjs --helper   # compile .build\CompanionCapture.exe
+npm start                                 # run from source
+npm run build                             # install to %LOCALAPPDATA%\Programs\Local Companion with a Start Menu shortcut
+```
+
+`node scripts/build-windows.cjs --no-install` packages into `.build\package` without installing. Windows builds are unsigned.
 
 ## Data and account usage
 

@@ -11,7 +11,7 @@ const harness = require('./workflow-harness.cjs');
 async function fixture(t, env = process.env) {
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'companion-claude-'));
   const client = new ClaudeClient(cwd, { command: process.execPath, prefix: [path.join(__dirname, 'claude-fixture.cjs')], env });
-  t.after(async () => { client.disconnect(); await fs.rm(cwd, { recursive: true, force: true }); });
+  t.after(async () => { client.disconnect(); await fs.rm(cwd, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }); });
   return { client, cwd };
 }
 async function turn(client, request) {
@@ -60,7 +60,7 @@ test('Claude CLI does not inherit a host Claude Code session', async t => {
   const saved = process.env.CLAUDECODE; process.env.CLAUDECODE = '1';
   const client = new ClaudeClient(cwd, { command: process.execPath, prefix: [path.join(__dirname, 'claude-fixture.cjs')] });
   if (saved === undefined) delete process.env.CLAUDECODE; else process.env.CLAUDECODE = saved;
-  t.after(async () => { client.disconnect(); await fs.rm(cwd, { recursive: true, force: true }); });
+  t.after(async () => { client.disconnect(); await fs.rm(cwd, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }); });
   await client.connect();
   assert.equal(JSON.parse((await turn(client, { text: 'Hello' })).text).nested, false);
 });

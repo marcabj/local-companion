@@ -1,4 +1,5 @@
 const fs = require('node:fs/promises');
+const TERMINAL = process.platform === 'win32' ? 'a terminal' : 'Terminal';
 const { RpcProcess, findCodex } = require('./codex.cjs');
 
 // Codex dictation: the ChatGPT app's own transcription endpoint, reached with the user's Codex sign-in.
@@ -20,7 +21,7 @@ class CodexDictation {
         let claims = null;
         try { claims = JSON.parse(Buffer.from(status.authToken.split('.')[1], 'base64url')); } catch {}
         const account = claims?.['https://api.openai.com/auth']?.chatgpt_account_id;
-        if (!account) throw new Error('Codex dictation needs a ChatGPT sign-in. Run codex login in Terminal.');
+        if (!account) throw new Error('Codex dictation needs a ChatGPT sign-in. Run codex login in ' + TERMINAL + '.');
         this.auth = { token: status.authToken, account, expires: claims.exp ? claims.exp * 1000 : Date.now() + 600000 };
         return this.auth;
       } finally { rpc.close(); this.loading = null; }

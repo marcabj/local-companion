@@ -4,9 +4,14 @@ const { EventEmitter } = require('node:events');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 
+// Script fixtures (tests) run under Node; Windows cannot execute a .cjs file directly.
+const launch = (file, args, options) => /\.c?js$/.test(file) ? spawn(process.execPath, [file, ...args], options) : spawn(file, args, options);
+
 class AudioPipeline extends EventEmitter {
-  constructor({ helper, python, worker, directory, dictation = null, engine = 'parakeet', startupTimeout = 15000, idleTimeoutMs = 45 * 60 * 1000, preview = () => false }) {
-    super(); Object.assign(this, { helper, python, worker, directory, dictation, engine, startupTimeout, idleTimeoutMs, preview });
+  // localFallback=false (Windows, which has no Parakeet): a failed Codex request loses only that segment and listening continues.
+  // excludePid: the computer-audio capture leaves out this process tree (the companion itself).
+  constructor({ helper, python, worker, directory, dictation = null, engine = 'parakeet', startupTimeout = 15000, idleTimeoutMs = 45 * 60 * 1000, preview = () => false, localFallback = true, excludePid = null, platform = process.platform }) {
+    super(); Object.assign(this, { helper, python, worker, directory, dictation, engine, startupTimeout, idleTimeoutMs, preview, localFallback, excludePid, platform });
     this.inFlight = new Set(); this.jobs = new Set(); this.flushWaiters = new Map(); this.pending = new Map(); this.sequence = 0; this.listening = false;
     // Live preview state: the newest unfinished utterance per source, the one being transcribed, and utterance generations.
     this.partialQueue = new Map(); this.partialInFlight = null; this.generations = new Map(); this.shownPartial = new Map();
@@ -57,7 +62,10 @@ class AudioPipeline extends EventEmitter {
   usesCodex() { return this.engine === 'codex' && !!this.dictation && !this.fallback; }
   engineLabel() { return this.usesCodex() ? 'Codex dictation' : 'local Parakeet'; }
   setEngine(engine) { this.engine = engine; this.fallback = false; }
-  fallBack(error) { this.fallback = true; this.emit('status', `Codex dictation failed (${error.message}) · using local Parakeet`); }
+  fallBack(error) {
+    if (!this.localFallback) { this.emit('problem', `Codex dictation could not transcribe that speech (${error.message}). Listening continues.`); return; }
+    this.fallback = true; this.emit('status', `Codex dictation failed (${error.message}) · using local Parakeet`);
+  }
   cancelIdleUnload() { clearTimeout(this.idleTimer); this.idleTimer = null; }
   scheduleIdleUnload() {
     this.cancelIdleUnload();
@@ -80,7 +88,7 @@ class AudioPipeline extends EventEmitter {
     if (this.unloading) await this.unloading;
     if (this.loading) return this.loading;
     this.loading = new Promise((resolve, reject) => {
-      const child = this.asr = spawn(this.python, ['-u', this.worker], { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, TOKENIZERS_PARALLELISM: 'false' } });
+      const child = this.asr = launch(this.python, ['-u', this.worker], { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, TOKENIZERS_PARALLELISM: 'false' } });
       this.workerReady = false;
       let ready = false, errorTail = '';
       const timer = setTimeout(() => { reject(new Error('Parakeet setup timed out. Check your connection and retry.')); child.kill(); }, 600000);
@@ -118,7 +126,7 @@ class AudioPipeline extends EventEmitter {
       const id = ++this.sequence;
       this.pending.set(id, { resolve() {}, reject() {}, timer: null }); this.emit('pending');
       try { return await this.dictation.transcribe(file, source); }
-      catch (e) { this.fallBack(e); }
+      catch (e) { this.fallBack(e); if (!this.localFallback) return { type: 'transcript', source, text: '', engine: 'codex' }; }
       finally { this.pending.delete(id); this.emit('pending'); }
     }
     await this.prepare();
@@ -138,17 +146,19 @@ class AudioPipeline extends EventEmitter {
     this.starting = true; this.cancelIdleUnload(); this.fallback = false;
     try {
       // Check the Codex sign-in before capture so a missing login falls back to Parakeet up front.
-      if (this.usesCodex()) await this.dictation.credentials().catch(e => this.fallBack(e));
+      if (this.usesCodex()) await this.dictation.credentials().catch(e => { if (!this.localFallback) throw e; this.fallBack(e); });
       if (!this.usesCodex()) await this.prepare();
       this.emit('status', 'Starting microphone and computer audio…');
       await fs.mkdir(this.directory, { recursive: true });
       const args = ['--listen', this.directory, '--microphone', microphone, '--pid', String(pid)];
+      if (this.excludePid) args.push('--exclude-pid', String(this.excludePid));
       if (this.preview() && !this.usesCodex()) args.push('--partials');
-      const child = this.capture = spawn(this.helper, args, { stdio: ['pipe', 'pipe', 'pipe'] });
+      const child = this.capture = launch(this.helper, args, { stdio: ['pipe', 'pipe', 'pipe'] });
       child.stdin.on('error', () => {});
       let ready = false, failStart, completeStart;
       const started = new Promise((resolve, reject) => { completeStart = resolve; failStart = reject; });
-      const timer = setTimeout(() => { failStart(new Error('Audio capture timed out. Check macOS system audio and microphone permissions, then try again.')); child.kill(); }, this.startupTimeout);
+      const permissions = this.platform === 'win32' ? 'Windows microphone privacy settings and your audio devices' : 'macOS system audio and microphone permissions';
+      const timer = setTimeout(() => { failStart(new Error(`Audio capture timed out. Check ${permissions}, then try again.`)); child.kill(); }, this.startupTimeout);
       child.on('error', e => { clearTimeout(timer); failStart(e); });
       child.stderr.on('data', () => {});
       child.on('close', (code, signal) => {
@@ -167,6 +177,8 @@ class AudioPipeline extends EventEmitter {
         if (m.type === 'status') this.emit('status', m.message.replace('local Parakeet', this.engineLabel()));
         if (m.type === 'started') { ready = true; clearTimeout(timer); this.listening = true; this.emit('listening', true); completeStart(); }
         if (m.type === 'level') this.emit('level', m);
+        // A warning (such as a muted microphone) is shown while listening carries on.
+        if (m.type === 'warning') this.emit('problem', m.message);
         if (m.type === 'error') { this.lastError=m.message; clearTimeout(timer); if (!ready) failStart(new Error(m.message)); else this.emit('problem', m.message); void this.stop(); }
         if (m.type === 'flushed') { this.flushWaiters.get(m.id)?.(); this.flushWaiters.delete(m.id); }
         if (m.type === 'partial') this.queuePartial(m, sessionId);

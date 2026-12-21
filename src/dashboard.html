@@ -28,7 +28,7 @@
       <p id="start-context-total" class="hint"></p>
     </div>
     <div class="actions"><button id="start" class="primary">Start companion</button><button id="start-new" class="secondary" hidden>Start a new chat</button></div>
-    <p class="hint">The dashboard hides while the companion is open. Come back from ··· → Dashboard, the menu-bar icon, or ⌘, .</p>
+    <p id="dashboard-return-hint" class="hint">The dashboard hides while the companion is open. Come back from ··· → Dashboard, the menu-bar icon, or ⌘, .</p>
   </section>
 
   <section id="page-context" class="page" hidden>
@@ -42,7 +42,7 @@
     </div>
     <div id="context-list" class="list"></div>
     <p id="context-total" class="hint"></p>
-    <p class="hint">PDF, Word, Markdown and text files are read on this Mac. Files stay linked: edit the original and the companion picks up the change the next time you start it. Scanned PDFs need OCR first.</p>
+    <p id="context-files-hint" class="hint">PDF, Word, Markdown and text files are read on this Mac. Files stay linked: edit the original and the companion picks up the change the next time you start it. Scanned PDFs need OCR first.</p>
   </section>
 
   <section id="page-modes" class="page" hidden>
@@ -76,8 +76,8 @@
       <h2>Audio</h2>
       <label class="row"><span>Speech to text</span><select id="speech-to-text"><option value="parakeet">Local Parakeet</option><option value="codex">Codex dictation (online, experimental)</option></select></label>
       <p id="speech-to-text-help" class="hint"></p>
-      <label class="row"><span>Show words as they’re spoken</span><input type="checkbox" id="live-preview"></label>
-      <p class="hint">Words appear in the live strip before the speaker pauses. Uses local Parakeet only and more processing while someone talks. Applies the next time you start Listen.</p>
+      <label id="live-preview-row" class="row"><span>Show words as they’re spoken</span><input type="checkbox" id="live-preview"></label>
+      <p id="live-preview-hint" class="hint">Words appear in the live strip before the speaker pauses. Uses local Parakeet only and more processing while someone talks. Applies the next time you start Listen.</p>
       <label class="row"><span>Microphone</span><select id="microphone"><option value="">System default microphone</option></select></label>
       <label class="row"><span>Computer audio</span><select id="audio-source"><option value="">All applications</option></select></label>
       <div class="actions"><button id="refresh-apps" class="secondary">Choose an audio application…</button></div>
@@ -86,7 +86,7 @@
     <div class="card">
       <h2>Privacy</h2>
       <label class="row"><span>Privacy mode</span><input type="checkbox" id="content-protection"></label>
-      <p class="hint">Hides the Dock icon and Mission Control window, and requests screen-capture exclusion. Modern macOS screen sharing can still capture windows.</p>
+      <p id="privacy-hint" class="hint">Hides the Dock icon and Mission Control window, and requests screen-capture exclusion. Modern macOS screen sharing can still capture windows.</p>
       <label class="row"><span>Keep focus in other apps</span><input type="checkbox" id="no-focus"></label>
       <p id="privacy-status" class="hint"></p>
     </div>

@@ -33,7 +33,8 @@ test('pause drains pending speech before starting the idle timeout',async t=>{
  await Promise.all([flush,pause]);assert.equal(text,'preserved speech');assert.equal(p.asr.pid,pid);
  await until(()=>!p.asr&&!p.unloading);
 });
-test('resume during worker shutdown waits for exit before starting a fresh worker',async t=>{
+// Windows ends the worker at once (no SIGTERM grace), so the shutdown window cannot be held open; Windows never runs Parakeet.
+test('resume during worker shutdown waits for exit before starting a fresh worker',{skip:process.platform==='win32'},async t=>{
  const p=await pipeline(t);await p.start();const pid=p.asr.pid;await p.stop();await until(()=>p.unloading);
  await p.start();assert.notEqual(p.asr.pid,pid);assert.equal(p.listening,true);await p.flush();
 });

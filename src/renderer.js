@@ -26,11 +26,11 @@ function render(s) {
   renderStatusLight(s);
   $('error').hidden = !s.problem; $('error').querySelector('span').textContent = s.problem;
   $('send').hidden = s.busy; $('stop').hidden = !s.busy;
-  $('send').disabled = !s.connected || s.requesting || s.capturing; $('send').title = 'Send message, attached images and new speech'+(s.preferences.shortcuts?.assist?' · '+s.preferences.shortcuts.assist.replaceAll('Alt','Option').replaceAll('+','–'):'');
+  $('send').disabled = !s.connected || s.requesting || s.capturing; $('send').title = 'Send message, attached images and new speech'+(s.preferences.shortcuts?.assist?' · '+keyLabel(s.preferences.shortcuts.assist,s.platform):'');
   $('screen').disabled=s.requesting || s.capturing;
   $('question').placeholder=s.transcribing?'Transcribing screenshots…':s.preferences.transcribeMode?'Transcribe mode · queued screenshots are sent as text':'Message, attach screenshots, or send new speech';
   const screenShortcut=s.preferences.shortcuts?.screenshot;
-  $('screen').title='Attach screenshot'+(screenShortcut?' · '+screenShortcut.replaceAll('Alt','Option').replaceAll('+','–')+(screenShortcut==="Control+Alt+'"?' (è on Canadian–CSA)':''):'');
+  $('screen').title='Attach screenshot'+(screenShortcut?' · '+keyLabel(screenShortcut,s.platform)+(screenShortcut==="Control+Alt+'"?' (è on Canadian–CSA)':''):'');
   $('active-mode').textContent=(s.modes?.find(m=>m.id===s.modeId)?.name || 'General')+(s.preferences.transcribeMode?' · Transcribe':'');
   $('end-session').disabled=s.busy||s.requesting||s.audioBusy||(!s.listening&&!s.session.transcript.length);
   for(const button of document.querySelectorAll('[data-action]')) button.disabled=s.busy||s.requesting||!s.connected;
@@ -225,11 +225,15 @@ if(typeof ResizeObserver === 'function') {
 }
 $('messages').addEventListener('load',layoutLatestTurn,true);
 const lastHeard = { Me: 0, Computer: 0 };
+// macOS names Alt "Option"; Windows writes Ctrl+Alt+L.
+function keyLabel(accelerator,platform) {
+  return platform==='darwin' || !platform ? accelerator.replaceAll('Alt','Option').replaceAll('+','–') : accelerator.replaceAll('Control','Ctrl').replace('Return','Enter');
+}
 function updateCaptureStatus() {
   if (!state) return;
   const heard = Object.entries(lastHeard).filter(([, at]) => Date.now() - at < 1800).map(([source]) => source === 'Me' ? 'microphone' : 'computer audio');
   $('capture-status').textContent = state.audioBusy ? state.audioStatus : state.pendingAudio ? `Transcribing ${state.pendingAudio} audio segment${state.pendingAudio === 1 ? '' : 's'}…` : state.listening ? (heard.length ? `Hearing ${heard.join(' + ')}…` : 'Listening · waiting for speech…') : state.session?.transcript.length ? `Listening stopped · ${state.session.transcript.length} segments` : 'Start listening to see your live transcript.';
-  $('listen').title=state.listening?'Listening · '+formatDuration((state.session.listenedMs||0)+Date.now()-(state.captureStartedAt||Date.now()))+' · click to pause':'Listen · Control–Option–L';
+  $('listen').title=state.listening?'Listening · '+formatDuration((state.session.listenedMs||0)+Date.now()-(state.captureStartedAt||Date.now()))+' · click to pause':'Listen'+(state.preferences?.shortcuts?.listen?' · '+keyLabel(state.preferences.shortcuts.listen,state.platform):'');
 }
 window.companion.onLevel(value => { $(value.source === 'Me' ? 'me-meter' : 'pc-meter').value = value.value; if (value.value > .032) lastHeard[value.source] = Date.now(); updateCaptureStatus(); });
 window.companion.snapshot().then(s => { if (s.session) render(s); });

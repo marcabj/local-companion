@@ -11,7 +11,8 @@ class WindowPrivacy {
     this.win.setContentProtection(this.enabled);
     if(this.noFocus && this.win.isFocused()) this.win.blur();
     this.win.setFocusable(!this.noFocus);
-    this.win.setSkipTaskbar(this.enabled);
+    // On Windows the floating panel never has a taskbar button (it lives in the notification area).
+    this.win.setSkipTaskbar(this.enabled || this.platform==='win32');
     if(this.platform==='darwin') {
       this.win.setHiddenInMissionControl(this.enabled);
       this.syncDock();

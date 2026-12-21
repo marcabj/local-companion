@@ -2,11 +2,16 @@ const {spawn}=require('node:child_process');
 const {createInterface}=require('node:readline');
 const directions={Up:[0,-1],Down:[0,1],Left:[-1,0],Right:[1,0]};
 const arrows={left:123,right:124,down:125,up:126};
+// macOS Carbon codes; the Windows helper maps them to virtual keys and MOD_* flags (256 = Windows key there).
 const modifiers={command:256,cmd:256,commandorcontrol:256,cmdorctrl:256,super:256,meta:256,control:4096,ctrl:4096,alt:2048,option:2048,shift:512};
-function heldChord(accelerator) {
+function heldChord(accelerator,platform=process.platform) {
  const parts=(accelerator||'').toLowerCase().split('+'),key=arrows[parts.pop()];let flags=0;
  if(key===undefined || !parts.length)return null;
- for(const part of parts){if(!modifiers[part])return null;flags|=modifiers[part];}
+ for(const part of parts){
+  // As in Electron accelerators, CmdOrCtrl is Control outside macOS.
+  const flag=platform!=='darwin' && ['commandorcontrol','cmdorctrl'].includes(part)?4096:modifiers[part];
+  if(!flag)return null;flags|=flag;
+ }
  return {key,modifiers:flags};
 }
 // Carbon delivers both shortcut press and release, including when another app

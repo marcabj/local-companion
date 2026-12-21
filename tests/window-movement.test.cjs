@@ -30,5 +30,5 @@ test('reconfiguring releases registrations; hidden windows and helper exits stop
  first.stdout.write('{"type":"press","direction":"Right"}\n');assert.equal(f.moves.length,1);
  f.movement.press('Up');f.hide();await wait(30);assert.equal(f.movement.timer,null);
  f.children[1].emit('close');assert.equal(f.movement.active,null);
- assert.deepEqual(heldChord('CmdOrCtrl+Shift+Right'),{key:124,modifiers:768});assert.equal(heldChord('Command+K'),null);
+ assert.deepEqual(heldChord('CmdOrCtrl+Shift+Right','darwin'),{key:124,modifiers:768});assert.equal(heldChord('Command+K'),null);
 });

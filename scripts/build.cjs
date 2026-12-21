@@ -5,6 +5,7 @@ const os = require('node:os');
 const { packager } = require('@electron/packager');
 const { signBundle, loadIdentity } = require('./signing.cjs');
 async function main() {
+  if (process.platform === 'win32') return require('./build-windows.cjs').main();
   const project = path.resolve(__dirname, '..'); process.chdir(project);
   loadIdentity(); // Fail before replacing the app if its persistent identity is missing.
   fs.mkdirSync('.build', { recursive: true });

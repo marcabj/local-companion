@@ -1,9 +1,11 @@
 const { spawn } = require('node:child_process');
+const TERMINAL = process.platform === 'win32' ? 'a terminal' : 'Terminal';
 const { EventEmitter } = require('node:events');
 const { createInterface } = require('node:readline');
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
+const { findCli } = require('./cli-path.cjs');
 
 class RpcProcess extends EventEmitter {
   constructor(command, args, options = {}) {
@@ -49,7 +51,7 @@ class RpcProcess extends EventEmitter {
 }
 
 function findCodex() {
-  return [process.env.COMPANION_CODEX, path.join(os.homedir(), '.local/bin/codex'), '/opt/homebrew/bin/codex', '/usr/local/bin/codex'].filter(Boolean).find(p => fs.existsSync(p)) || 'codex';
+  return findCli('codex', process.env.COMPANION_CODEX, [path.join(os.homedir(), '.local/bin/codex'), '/opt/homebrew/bin/codex', '/usr/local/bin/codex']);
 }
 
 const { BASE_INSTRUCTIONS } = require('./prompts.cjs');
@@ -77,7 +79,7 @@ class CodexClient extends EventEmitter {
     await rpc.request('initialize', { clientInfo: { name: 'marc_local_companion', title: 'Local Companion', version: '0.1.0' } });
     rpc.send({ method: 'initialized', params: {} });
     const account = await rpc.request('account/read', { refreshToken: false });
-    if (!account.account && account.requiresOpenaiAuth) throw new Error('Sign in first: run codex login in Terminal, then reconnect.');
+    if (!account.account && account.requiresOpenaiAuth) throw new Error('Sign in first: run codex login in ' + TERMINAL + ', then reconnect.');
     const { config } = await rpc.request('config/read', { includeLayers: false });
     // The companion supplies its own screen/audio context and does not need the
     // user's development MCP servers (some require a parent Codex app session).

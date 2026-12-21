@@ -164,3 +164,12 @@ test('stopped or empty transcription keeps the chat and queued images without pr
   assert.equal(h.run('active().messages.length'),1);assert.equal(h.run('busy'),false);assert.equal(h.run('requesting'),false);
  }
 });
+
+test('at startup a shortcut taken by another app leaves the others working and is named',async()=>{
+ const h=harness();const register=h.electron.globalShortcut.register;
+ h.electron.globalShortcut.register=(key,handler)=>key==='Control+Alt+Space'?false:register(key,handler);
+ await assert.rejects(h.run('registerShortcuts(DEFAULT_SHORTCUTS,{partial:true})'),/Control\+Alt\+Space is used by another app/);
+ assert.equal(h.shortcuts.has('Control+Alt+Return'),true);assert.equal(h.shortcuts.has('Control+Alt+Space'),false);
+ await assert.rejects(h.run('registerShortcuts(DEFAULT_SHORTCUTS)'),/Control\+Alt\+Space is unavailable/);
+ assert.equal(h.shortcuts.size,0);
+});

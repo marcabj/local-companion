@@ -1,17 +1,18 @@
 const { spawn, execFile } = require('node:child_process');
+const TERMINAL = process.platform === 'win32' ? 'a terminal' : 'Terminal';
 const { promisify } = require('node:util');
 const { EventEmitter, once } = require('node:events');
 const { createInterface } = require('node:readline');
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
+const { findCli } = require('./cli-path.cjs');
 const { randomUUID } = require('node:crypto');
 const { BASE_INSTRUCTIONS } = require('./prompts.cjs');
 const runFile = promisify(execFile);
 
 function findClaude() {
-  return [process.env.COMPANION_CLAUDE, path.join(os.homedir(), '.local/bin/claude'), path.join(os.homedir(), '.claude/local/claude'), '/opt/homebrew/bin/claude', '/usr/local/bin/claude']
-    .filter(Boolean).find(p => fs.existsSync(p)) || 'claude';
+  return findCli('claude', process.env.COMPANION_CLAUDE, [path.join(os.homedir(), '.local/bin/claude'), path.join(os.homedir(), '.claude/local/claude'), '/opt/homebrew/bin/claude', '/usr/local/bin/claude']);
 }
 
 const efforts = ['low', 'medium', 'high', 'xhigh', 'max'].map(reasoningEffort => ({ reasoningEffort }));
@@ -30,7 +31,7 @@ function versionName(id = '') {
 }
 const fastUnavailable = reason => `Fast mode is unavailable${reason === 'extra_usage_disabled' ? ': turn on extra usage for your Claude account' : reason ? ` (${reason.replaceAll('_', ' ')})` : ''}. This answer used standard speed.`;
 
-const SIGN_IN = 'Open Settings → Sign in to Claude, finish the login in Terminal, then reconnect Claude.';
+const SIGN_IN = 'Open Settings → Sign in to Claude, finish the login in ' + TERMINAL + ', then reconnect Claude.';
 const signInError = message => /not logged in|please run \/login|authentication_error|invalid api key|oauth token/i.test(message) ? SIGN_IN : message;
 
 // When the companion is started from a Claude Code terminal, the CLI must not
@@ -54,7 +55,7 @@ class ClaudeClient extends EventEmitter {
       return { models, auth: account.authMethod };
     } catch (error) {
       if (error.code === 'ENOENT') throw new Error('Claude Code is not installed. Open Settings → Set up Claude, then reconnect.');
-      if (error.killed) throw new Error('Claude sign-in check timed out. Run claude auth status in Terminal, then reconnect.');
+      if (error.killed) throw new Error('Claude sign-in check timed out. Run claude auth status in ' + TERMINAL + ', then reconnect.');
       if (typeof error.code === 'number') throw new Error(SIGN_IN);
       throw error;
     }

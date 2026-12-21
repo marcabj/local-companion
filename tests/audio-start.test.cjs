@@ -34,7 +34,7 @@ test('an unexpected helper exit after readiness is reported and prevents stale s
   await p.start({microphone:'crash'});
   await new Promise(resolve=>p.capture.once('close',resolve));
   assert.equal(p.listening,false);
-  assert.match(problems.join(' '),/capture.*stopped.*SIGKILL/i);
+  assert.match(problems.join(' '),/capture.*stopped.*(SIGKILL|exit 1)/i);
   await assert.rejects(p.flush(),/capture.*stopped/i);
 });
 test('an intentional pause does not report a helper crash',async t=>{

@@ -24,3 +24,9 @@ test('rapid privacy changes settle on the latest Dock preference',async()=>{
 test('restoring a background window after a screenshot does not take keyboard focus',()=>{
  const h=harness();h.privacy.apply({contentProtection:true});h.state.focused=false;h.privacy.show({focus:false});assert.equal(h.state.focused,false);assert.equal(h.calls.at(-1),'inactive');h.privacy.dispose();
 });
+test('on Windows the panel stays off the taskbar whether or not Privacy mode is on',()=>{
+ const state={};const win={setContentProtection(){},setFocusable(){},setSkipTaskbar:v=>state.skip=v,isFocused:()=>false};
+ const privacy=new WindowPrivacy({app:{},win,platform:'win32'});
+ privacy.apply({contentProtection:false});assert.equal(state.skip,true);
+ privacy.apply({contentProtection:true});assert.equal(state.skip,true);privacy.dispose();
+});
