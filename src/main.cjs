@@ -182,7 +182,8 @@ function setCompact(value) {
   update();
 }
 function rememberPanelSize() {
-  if (compact || !win.getSize) return;
+  // A size change caused by moving the panel isn't the user resizing it.
+  if (compact || !win.getSize || Date.now()-lastMoveAt<1000) return;
   const [width, height] = win.getSize();
   if (width < PANEL_MIN.width || height < PANEL_MIN.height) return;
   const saved = preferences.panelSize || {};
@@ -330,7 +331,14 @@ async function registerShortcuts(next, {partial=false}={}) {
   if(movementError && !unavailable.length) throw new Error(movementError);
   if(unavailable.length) throw new Error(`${unavailable.length===1?'Shortcut':'Shortcuts'} ${unavailable.join(', ')} ${unavailable.length===1?'is':'are'} used by another app. Choose another combination in Dashboard → Settings → Keyboard shortcuts.`);
 }
-function move(dx,dy) {const b=win.getBounds(),area=screen.getDisplayMatching(b).workArea;win.setPosition(Math.max(area.x,Math.min(area.x+area.width-b.width,b.x+dx)),Math.max(area.y,Math.min(area.y+area.height-b.height,b.y+dy)));}
+// Moving only changes the position. On scaled Windows displays setPosition can round the size up a
+// pixel per call, so the panel's intended size is set along with the position and never drifts.
+let lastMoveAt=0;
+function move(dx,dy) {
+  lastMoveAt=Date.now();
+  const b=win.getBounds(),area=screen.getDisplayMatching(b).workArea,size=panelSize(),width=size.width,height=compact?compactHeight():size.height;
+  win.setBounds({x:Math.round(Math.max(area.x,Math.min(area.x+area.width-width,b.x+dx))),y:Math.round(Math.max(area.y,Math.min(area.y+area.height-height,b.y+dy))),width,height});
+}
 
 function bindEvents() {
   codex.on('diagnostic', text => { void fs.writeFile(path.join(dataDir, 'connection-diagnostic.log'), text, { mode: 0o600 }); });

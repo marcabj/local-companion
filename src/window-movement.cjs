@@ -47,7 +47,8 @@ class WindowMovement {
   this.held.set(direction,Date.now());const [x,y]=directions[direction];this.move(x*80,y*80);
   if(!this.timer)this.timer=setInterval(()=>{
    if(!this.canMove()){this.stop();return;}
-   for(const [direction,at] of this.held)if(Date.now()-at>=200){const [x,y]=directions[direction];this.move(x*8,y*8);}
+   // Holding speeds up: about 750 px/s after a short pause, rising to about 2,500 px/s within a second.
+   for(const [direction,at] of this.held){const held=Date.now()-at;if(held<150)continue;const step=Math.min(40,12+Math.floor((held-150)/30));const [x,y]=directions[direction];this.move(x*step,y*step);}
   },16);
  }
  release(direction){this.held.delete(direction);if(!this.held.size){clearInterval(this.timer);this.timer=null;}}
