@@ -88,7 +88,7 @@ test('reading preferences set text size, background and focus view', () => {
 test('page shortcuts move by a screen with overlap, and the indicator counts pages of the latest answer', () => {
   const { document, context, handlers, render, fixture, window } = load({ requestAnimationFrame: fn => fn() });
   const content = document.getElementById('content');
-  const scrolls = []; content.scrollBy = ({ top }) => { scrolls.push(top); content.scrollTop += top; };
+  const scrolls = []; content.scrollTo = ({ top }) => { scrolls.push(top - content.scrollTop); content.scrollTop = top; };
   content.clientHeight = 400; content.scrollHeight = 1300; content.scrollTop = 0;
   window.HTMLElement.prototype.getBoundingClientRect = function () { return { top: this === content ? 0 : 6 - content.scrollTop }; };
   fixture.compact = false;
@@ -124,4 +124,73 @@ test('a preview of a long utterance shows on its own, without older lines before
   assert.deepEqual([...document.querySelectorAll('#live-words .w')].map(w => w.textContent), ['the', 'last', 'few', 'seconds']);
   handlers.partial({ source: 'Computer', text: 'short question', at: 5, tail: false });
   assert.deepEqual([...document.querySelectorAll('#live-words .w')].map(w => w.textContent), ['earlier', 'answer', 'short', 'question']);
+});
+
+test('the next page starts at a code block instead of splitting it', () => {
+  const { document, handlers, render, fixture, window } = load({ requestAnimationFrame: fn => fn() });
+  const content = document.getElementById('content');
+  const targets = []; content.scrollTo = ({ top }) => { targets.push(top); content.scrollTop = top; };
+  content.clientHeight = 400; content.scrollHeight = 2000; content.scrollTop = 0;
+  let codeEnd = 900;
+  const box = (top, bottom) => ({ top: top - content.scrollTop, bottom: bottom - content.scrollTop, height: bottom - top });
+  window.HTMLElement.prototype.getBoundingClientRect = function () {
+    if (this === content) return { top: 0, bottom: 400, height: 400 };
+    if (this.tagName === 'H3') return box(300, 324);
+    if (this.tagName === 'PRE') return box(330, codeEnd);
+    return box(6, 26);
+  };
+  fixture.compact = false;
+  fixture.session.messages = [{ role: 'user', text: 'Q' }, { role: 'assistant', text: '<p>Intro</p><h3>Code</h3><pre><code>x</code></pre><p>After</p>', state: 'completed' }];
+  render(fixture);
+  handlers.scroll(1);
+  assert.deepEqual(targets, [292], 'the page starts at the Code heading, not mid-block');
+  handlers.scroll(1);
+  assert.deepEqual(targets, [292, 620], 'from there paging continues a screen at a time');
+  content.scrollTop = 0; targets.length = 0; codeEnd = 390;
+  handlers.scroll(1);
+  assert.deepEqual(targets, [328], 'a block already fully on screen does not change the step');
+});
+
+test('controls tuck away while an answer is on screen and return for the pointer or a question', async () => {
+  const timers = [];
+  const { document, render, fixture, window, actions } = load({ setTimeout: fn => { timers.push(fn); return timers.length; }, clearTimeout: () => {} });
+  const tucked = () => document.body.classList.contains('tucked');
+  const shown = () => document.body.classList.contains('controls-in');
+  fixture.compact = false;
+  render(fixture);
+  assert.equal(tucked(), false, 'an empty chat keeps the message bar');
+  fixture.session.messages = [{ role: 'user', text: 'Q' }, { role: 'assistant', text: 'Answer', state: 'working' }];
+  render(fixture);
+  assert.equal(tucked(), true); assert.equal(shown(), false);
+  document.dispatchEvent(new window.Event('mouseover'));
+  assert.equal(shown(), true, 'pointing at the panel brings the controls back');
+  let inside = true;
+  window.companion.action = async (name, value) => { actions.push({ name, value }); return { ok: true, value: name === 'pointer-inside' ? inside : null }; };
+  document.documentElement.dispatchEvent(new window.Event('mouseleave'));
+  await timers.shift()();
+  assert.equal(shown(), true, 'still over a drag area, so the controls stay');
+  inside = false;
+  await timers.shift()();
+  assert.equal(shown(), false, 'gone once the pointer has really left');
+  assert.ok(actions.some(a => a.name === 'pointer-inside'));
+  document.getElementById('question').value = 'follow up';
+  document.dispatchEvent(new window.Event('input'));
+  assert.equal(tucked(), false, 'typing a question keeps the bars in place');
+  document.getElementById('question').value = '';
+  fixture.attachments = [{ id: 'a', name: 'Screen', preview: 'data:image/png;base64,' }];
+  render(fixture);
+  assert.equal(tucked(), false, 'queued screenshots keep the message bar');
+  fixture.attachments = []; fixture.preferences.tuckControls = false; render(fixture);
+  assert.equal(tucked(), false, 'the setting turns it off');
+  fixture.preferences.tuckControls = true; fixture.compact = true; render(fixture);
+  assert.equal(tucked(), false, 'the compact widget never tucks');
+});
+
+test('screenshot links share one row under the question', () => {
+  const { document, render, fixture } = load();
+  fixture.compact = false;
+  fixture.session.messages = [{ role: 'user', text: 'Screenshots', images: [{ preview: 'data:a' }, { preview: 'data:b' }] }, { role: 'assistant', text: 'Answer', state: 'completed' }];
+  render(fixture);
+  const row = document.querySelector('.viewed-screens');
+  assert.ok(row); assert.deepEqual([...row.querySelectorAll('.viewed-screen')].map(b => b.textContent), ['Image 1', 'Image 2']);
 });

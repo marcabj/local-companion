@@ -55,7 +55,9 @@ body.text-small{--answer-size:14px}
 body.text-large{--answer-size:20px}
 .markdown{font-size:var(--answer-size);line-height:1.55}
 .markdown h1,.markdown h2,.markdown h3{font-size:1.12em}
-.markdown pre code{font-size:.9em}
+/* Code keeps the 14.5px size tuned for interview code; only Large text raises it. */
+.markdown pre code{font-size:14.5px}
+body.text-large .markdown pre code{font-size:16px}
 .markdown>:not(pre):not(table){max-width:66ch}
 .message.user .text{font-size:calc(var(--answer-size) - 3px)}
 /* Focus view: only the latest question (as a one-line caption) and its answer. */
@@ -105,3 +107,24 @@ body.answer-arrived::after{box-shadow:inset 0 0 0 2px #7cb4ffd0,inset 0 0 22px #
 #resize-handle{position:fixed;right:0;bottom:0;z-index:50;width:14px;height:14px;cursor:nwse-resize;-webkit-app-region:no-drag}
 #resize-handle::before{content:'';position:absolute;right:4px;bottom:4px;width:6px;height:6px;border-right:1.5px solid #ffffff45;border-bottom:1.5px solid #ffffff45;border-radius:0 0 3px 0}
 body.compact #resize-handle{display:none}
+
+/* Screenshot links sit on one row under the question. */
+.viewed-screens{display:flex;flex-wrap:wrap;gap:0 14px;margin:0 0 6px}
+.viewed-screens .viewed-screen{margin:0}
+
+/* Answer room: while reading, the input bar and toolbar tuck away and the answer gets the
+   whole panel. They slide back over it while the pointer is on the panel. */
+body.tucked .composer,body.tucked .toolbar{position:absolute;left:0;right:0;z-index:20;opacity:0;pointer-events:none;visibility:hidden;transition:transform .16s ease,opacity .16s ease,visibility 0s linear .16s}
+body.tucked .composer{top:0;transform:translateY(-100%);background:rgba(52,56,58,.97)}
+body.tucked .toolbar{bottom:0;transform:translateY(100%);background:rgba(20,24,26,.97);border-radius:0 0 16px 16px}
+body.tucked:not(.controls-in) #ask-form,body.tucked:not(.controls-in) .toolbar{-webkit-app-region:no-drag}
+body.tucked.controls-in .composer,body.tucked.controls-in .toolbar{transform:none;opacity:1;pointer-events:auto;visibility:visible;transition:transform .16s ease,opacity .16s ease,visibility 0s}
+body.tucked #jump-latest{bottom:12px}
+body.tucked #page-indicator{bottom:16px}
+body.tucked.live-on #jump-latest{bottom:46px}
+body.tucked.live-on #page-indicator{bottom:50px}
+body.tucked.controls-in #jump-latest{bottom:60px}
+body.tucked.controls-in #page-indicator{bottom:64px}
+body.tucked.controls-in.live-on #jump-latest{bottom:94px}
+body.tucked.controls-in.live-on #page-indicator{bottom:98px}
+@media(prefers-reduced-motion:reduce){body.tucked .composer,body.tucked .toolbar{transition:none}}

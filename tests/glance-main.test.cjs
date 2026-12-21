@@ -37,7 +37,7 @@ test('Reading menu reflects the current text size, background and focus settings
   h.run("preferences.textSize='small';preferences.panelOpacity=.85;preferences.focusView=true;");
   const items = JSON.parse(h.run('JSON.stringify(readingMenu().map(({label,checked,type})=>({label,checked,type})))'));
   const checked = items.filter(i => i.checked).map(i => i.label);
-  assert.deepEqual(checked, ['Small', 'Solid', 'Focus on latest answer']);
+  assert.deepEqual(checked, ['Small', 'Solid', 'Focus on latest answer', 'Hide controls while reading']);
 });
 
 test('default preferences turn on focus view and medium text', () => {
@@ -52,4 +52,18 @@ test('an edge resize of the expanded panel is remembered; the compact widget is 
   assert.deepEqual(JSON.parse(h.run('JSON.stringify(preferences.panelSize)')), { width: 760, height: 620 });
   h.run("win.getSize=()=>[760,104];compact=true;rememberPanelSize();");
   assert.deepEqual(JSON.parse(h.run('JSON.stringify(preferences.panelSize)')), { width: 760, height: 620 });
+});
+
+test('the pointer check covers the panel and any open menu', async () => {
+  const h = harness();
+  h.run("win.isVisible=()=>true;win.getBounds=()=>({x:100,y:100,width:690,height:500});");
+  h.run("screen.getCursorScreenPoint=()=>({x:400,y:590})");
+  assert.equal(await h.run("action('pointer-inside')"), true);
+  h.run("screen.getCursorScreenPoint=()=>({x:400,y:620})");
+  assert.equal(await h.run("action('pointer-inside')"), false);
+  h.run("openMenus=1");
+  assert.equal(await h.run("action('pointer-inside')"), true, 'a menu opened from the toolbar keeps it showing');
+  assert.equal(h.run('preferences.tuckControls'), true, 'on by default');
+  await h.run("busy=true;action('preferences',{tuckControls:false})");
+  assert.equal(h.run('preferences.tuckControls'), false, 'can change while an answer streams');
 });

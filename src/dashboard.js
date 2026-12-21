@@ -96,7 +96,8 @@ function renderSettings(s, busy) {
   for (const [id, key] of Object.entries(TOGGLES)) { $(id).checked = !!p[key]; $(id).disabled = busy; }
   $('no-focus').disabled = busy || !p.contentProtection;
   // Reading settings stay available while an answer streams.
-  $('focus-view').disabled = false;
+  $('focus-view').disabled = false; $('tuck-controls').disabled = false;
+  $('tuck-controls').checked = p.tuckControls !== false;
   $('text-size').value = ['small', 'medium', 'large'].includes(p.textSize) ? p.textSize : 'medium';
   const opacity = Math.round((Number.isFinite(p.panelOpacity) ? p.panelOpacity : .68) * 100);
   if (document.activeElement !== $('panel-opacity')) $('panel-opacity').value = opacity;
@@ -116,7 +117,7 @@ function renderSettings(s, busy) {
   }
   if (document.activeElement !== $('base-instructions')) $('base-instructions').value = p.baseInstructions || '';
 }
-const TOGGLES = {'live-preview':'livePreview','focus-view':'focusView','screen-use':'screenUse','smart':'smart','auto-notes':'autoNotes','content-protection':'contentProtection','no-focus':'noFocusWhenPrivate','request-details':'showRequestDetails'};
+const TOGGLES = {'live-preview':'livePreview','focus-view':'focusView','tuck-controls':'tuckControls','screen-use':'screenUse','smart':'smart','auto-notes':'autoNotes','content-protection':'contentProtection','no-focus':'noFocusWhenPrivate','request-details':'showRequestDetails'};
 
 document.addEventListener('click', event => {
   const nav = event.target.closest('[data-page],[data-goto]');
